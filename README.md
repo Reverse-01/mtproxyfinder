@@ -12,8 +12,23 @@ assets and this note.
   downloads.
 - GitHub publishes the asset's `sha256:` digest, and the app verifies the
   downloaded bytes against it before offering the install.
+- The app also compares the downloaded package's signing certificate with the
+  installed app, because Android only installs an update signed by the same key.
 - Every APK is signed with the same certificate as the earlier releases, so it
   installs as an in-place update.
+
+## Release notes format (required)
+
+Each release body must state the package version, because the updater refuses a
+package whose `versionCode` does not strictly increase over the installed build:
+
+```
+- versionName: 2.6
+- versionCode: 17
+- asset: mtproxyfinder-2.6.apk
+- size: 6106842 bytes
+- sha256: <64 hex chars>
+```
 
 ## Releases
 
