@@ -1,0 +1,45 @@
+name: attach-release-apk
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - 'release-queue/**'
+
+permissions:
+  contents: write
+
+jobs:
+  attach:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Read release queue entry
+        id: q
+        run: |
+          set -euo pipefail
+          entry=$(ls release-queue/*.json | sort | tail -1)
+          python3 - "$entry" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, sys
+          with open(sys.argv[1]) as handle:
+              data = json.load(handle)
+          for key in ("url", "tag", "asset_name", "sha256"):
+              print(f"{key}={data[key]}")
+          PY
+
+      - name: Download and verify SHA-256
+        run: |
+          set -euo pipefail
+          target="/tmp/${{ steps.q.outputs.asset_name }}"
+          curl -fsSL --retry 5 --retry-delay 3 -o "$target" "${{ steps.q.outputs.url }}"
+          echo "${{ steps.q.outputs.sha256 }}  $target" | sha256sum -c -
+
+      - name: Attach to release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh release upload "${{ steps.q.outputs.tag }}" \
+            "/tmp/${{ steps.q.outputs.asset_name }}" \
+            --clobber --repo "${{ github.repository }}"
