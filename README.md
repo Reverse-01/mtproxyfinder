@@ -4,7 +4,7 @@ Release channel for the **MTProxyFinder** Android app (`app.mtproxyfinder`).
 
 This repository holds the updater's release artifacts (the signed APK assets and this note) **and
 the source snapshot the current release was built and tagged from** (`app/src`, the Gradle build
-files and wrapper, committed by the `sync-source` workflow). The `releases-queue/` and
+files and wrapper, committed by the `sync-source` workflow). The `release-queue/` and
 `source-queue/` folders feed the GitHub Actions workflows that attach a release asset and sync a
 source snapshot.
 
