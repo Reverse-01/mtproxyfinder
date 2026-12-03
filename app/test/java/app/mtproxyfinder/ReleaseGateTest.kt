@@ -1,0 +1,102 @@
+package app.mtproxyfinder
+
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Test
+
+/**
+ * The gate that decides whether a downloaded package may be installed. Its only
+ * inputs are the identity read from the APK (signer certificate + versionCode)
+ * and the installed versionCode: the release body, tag and asset name cannot
+ * influence the decision because there is no parameter for them.
+ */
+class ReleaseGateTest {
+
+    private val pinned = ReleaseGate.PINNED_SIGNER_SHA256
+
+    @Test
+    fun anApkSignedByThePinnedKeyWithAHigherVersionCodeIsInstallable() {
+        assertEquals(
+            ArtifactVerdict.Installable(18),
+            ReleaseGate.evaluate(installedVersionCode = 17, identity = ApkIdentity(18, pinned)),
+        )
+        assertEquals(
+            "an unknown installed code still requires a valid archive code",
+            ArtifactVerdict.Installable(18),
+            ReleaseGate.evaluate(installedVersionCode = 0, identity = ApkIdentity(18, pinned)),
+        )
+    }
+
+    @Test
+    fun anApkSignedByAnotherKeyIsRejected() {
+        val verdict = ReleaseGate.evaluate(17, ApkIdentity(18, "f".repeat(64)))
+
+        assertTrue("another signer must fail closed: $verdict", verdict is ArtifactVerdict.Rejected)
+        assertTrue((verdict as ArtifactVerdict.Rejected).reason.contains("گواهی"))
+    }
+
+    @Test
+    fun aPackageWithoutAReadableSignatureIsRejected() {
+        for (signer in listOf(null, "", "   ", "not-a-digest", "0".repeat(63))) {
+            val verdict = ReleaseGate.evaluate(17, ApkIdentity(18, signer))
+            assertTrue("signer=$signer must fail closed", verdict is ArtifactVerdict.Rejected)
+        }
+    }
+
+    @Test
+    fun anUnreadablePackageIsRejected() {
+        assertTrue(
+            ReleaseGate.evaluate(17, null) is ArtifactVerdict.Rejected,
+        )
+    }
+
+    @Test
+    fun aMissingOrInvalidVersionCodeIsRejected() {
+        for (code in listOf(null, 0, -1)) {
+            val verdict = ReleaseGate.evaluate(17, ApkIdentity(code, pinned))
+            assertTrue("code=$code must fail closed", verdict is ArtifactVerdict.Rejected)
+        }
+    }
+
+    @Test
+    fun anEqualOrOlderVersionCodeIsNotNewer() {
+        assertEquals(
+            "an equal versionCode cannot install over itself",
+            ArtifactVerdict.NotNewer,
+            ReleaseGate.evaluate(17, ApkIdentity(17, pinned)),
+        )
+        assertEquals(
+            "an older versionCode cannot install over a newer build",
+            ArtifactVerdict.NotNewer,
+            ReleaseGate.evaluate(18, ApkIdentity(17, pinned)),
+        )
+    }
+
+    @Test
+    fun onlyThePinnedCertificateIsAccepted() {
+        assertTrue(ReleaseGate.acceptsSigner(pinned))
+        assertTrue(
+            "the digest is hex and case-insensitive",
+            ReleaseGate.acceptsSigner(pinned.uppercase()),
+        )
+        assertFalse(ReleaseGate.acceptsSigner(null))
+        assertFalse(ReleaseGate.acceptsSigner(""))
+        assertFalse(ReleaseGate.acceptsSigner("f".repeat(64)))
+    }
+
+    @Test
+    fun everyRejectionCarriesAUserFacingReason() {
+        val verdicts = listOf(
+            ReleaseGate.evaluate(17, null),
+            ReleaseGate.evaluate(17, ApkIdentity(18, null)),
+            ReleaseGate.evaluate(17, ApkIdentity(18, "f".repeat(64))),
+            ReleaseGate.evaluate(17, ApkIdentity(null, pinned)),
+        )
+
+        verdicts.forEach { verdict ->
+            assertTrue("expected a rejection: $verdict", verdict is ArtifactVerdict.Rejected)
+            assertTrue((verdict as ArtifactVerdict.Rejected).reason.isNotBlank())
+        }
+    }
+}
