@@ -1,0 +1,40 @@
+name: sync-source
+on:
+  push:
+    branches: [main]
+    paths: ['source-queue/**']
+permissions:
+  contents: write
+jobs:
+  sync:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: q
+        run: |
+          entry=$(ls source-queue/*.json | sort | tail -1)
+          python3 - "$entry" >> "$GITHUB_OUTPUT" <<'PY'
+          import json, sys
+          d = json.load(open(sys.argv[1]))
+          for k in ("url", "sha256", "message"):
+              print(k + "=" + d[k])
+          PY
+      - env:
+          SRC_URL: ${{ steps.q.outputs.url }}
+          SRC_SHA: ${{ steps.q.outputs.sha256 }}
+        run: |
+          curl -fsSL --retry 5 -o /tmp/source.tar.gz "$SRC_URL"
+          echo "$SRC_SHA  /tmp/source.tar.gz" | sha256sum -c -
+          mkdir -p /tmp/source
+          tar -xzf /tmp/source.tar.gz -C /tmp/source
+      - env:
+          MESSAGE: ${{ steps.q.outputs.message }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          cp -a /tmp/source/. .
+          git add -A
+          git diff --cached --quiet || git commit -m "$MESSAGE"
+          git push origin HEAD:main
