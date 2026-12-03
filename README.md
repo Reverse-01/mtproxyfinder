@@ -1,32 +1,42 @@
 # MTProxyFinder releases
 
 Release channel for the **MTProxyFinder** Android app (`app.mtproxyfinder`).
-This repository holds only what the app's built-in updater needs: the signed APK
-assets and this note.
+
+This repository holds the updater's release artifacts (the signed APK assets and this note) **and
+the source snapshot the current release was built and tagged from** (`app/src`, the Gradle build
+files and wrapper, committed by the `sync-source` workflow). The `releases-queue/` and
+`source-queue/` folders feed the GitHub Actions workflows that attach a release asset and sync a
+source snapshot.
 
 ## How the updater uses it
 
 - The app reads `GET /repos/Reverse-01/mtproxyfinder/releases/latest`.
-- The release tag is the app version (`v2.6`), so a newer tag means an update.
-- The asset is named `mtproxyfinder-<version>.apk` and is the only file the app
-  downloads.
-- GitHub publishes the asset's `sha256:` digest, and the app verifies the
-  downloaded bytes against it before offering the install.
-- The app also compares the downloaded package's signing certificate with the
-  installed app, because Android only installs an update signed by the same key.
-- Every APK is signed with the same certificate as the earlier releases, so it
-  installs as an in-place update.
+- The release tag is the app version (`v2.7`), so a newer tag means an update.
+- The asset is named `mtproxyfinder-<version>.apk` and is the only file the app downloads.
+- GitHub publishes the asset's `sha256:` digest, and the app verifies the downloaded bytes against
+  it before offering the install.
+- The install decision is made from the downloaded package itself: its signing certificate must be
+  the pinned channel certificate, and its `versionCode` (read from the APK) must be strictly higher
+  than the installed build. Neither the release body nor the asset name takes part in that
+  decision.
+
+## Which releases can update which builds
+
+- Up to v2.6 the app shipped a byte allowlist of v2.5/v2.6, so an installed 2.6 build cannot accept
+  v2.7 automatically; v2.7 needs one manual install.
+- From v2.7 on, any release signed by the same pinned certificate with a strictly higher
+  `versionCode` is accepted without editing any pin table.
 
 ## Release notes format (required)
 
-Each release body must state the package version, because the updater refuses a
-package whose `versionCode` does not strictly increase over the installed build:
+Each release body must state the package version, because the updater refuses a package whose
+`versionCode` does not strictly increase over the installed build:
 
 ```
-- versionName: 2.6
-- versionCode: 17
-- asset: mtproxyfinder-2.6.apk
-- size: 6106842 bytes
+- versionName: 2.7
+- versionCode: 18
+- asset: mtproxyfinder-2.7.apk
+- size: 4924191 bytes
 - sha256: <64 hex chars>
 ```
 
@@ -34,5 +44,6 @@ package whose `versionCode` does not strictly increase over the installed build:
 
 | release | versionCode | APK |
 | --- | --- | --- |
+| v2.7 | 18 | `mtproxyfinder-2.7.apk` |
 | v2.6 | 17 | `mtproxyfinder-2.6.apk` |
 | v2.5 | 16 | `mtproxyfinder-2.5.apk` |
