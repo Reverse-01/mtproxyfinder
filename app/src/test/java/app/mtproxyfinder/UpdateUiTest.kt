@@ -31,6 +31,7 @@ import org.robolectric.annotation.Config
 import org.robolectric.annotation.GraphicsMode
 import java.io.File
 import java.io.FileOutputStream
+import java.io.IOException
 
 /**
  * Drives the in-app updater through the real activity: check, download with
@@ -342,6 +343,60 @@ class UpdateUiTest {
         )
         assertNull("the installer must not be opened", shadowOf(app).nextStartedActivity)
         assertFalse("the non-newer package must be removed", downloaded.exists())
+    }
+
+    @Test
+    fun aDownloadThatFailsVerificationIsReportedWithoutOfferingAnInstall() {
+        installUpdates(
+            check = { UpdateCheck.Available(RELEASE) },
+            download = { _, _, _ -> throw IOException("چک‌سام فایل دریافتی با ریلیز هم‌خوان نیست") },
+        )
+        setAutoConnect(false)
+        launch()
+        awaitStatus(R.string.update_available, "2.4")
+
+        installButton().performClick()
+        idle()
+
+        awaitStatusText(
+            activity.getString(R.string.update_failed, "چک‌سام فایل دریافتی با ریلیز هم‌خوان نیست"),
+        )
+        assertEquals(View.GONE, installButton().visibility)
+        assertNull("no installer may open for an unverified package", shadowOf(app).nextStartedActivity)
+        capture("update-07-verification-failed.png")
+    }
+
+    @Test
+    fun anInstallRequestForADeletedPackageFailsSafelyInsteadOfOpeningTheInstaller() {
+        val downloaded = File(app.cacheDir, "updates/mtproxyfinder-2.4.apk")
+        installUpdates(
+            check = { UpdateCheck.Available(RELEASE) },
+            download = { _, _, onProgress ->
+                onProgress(100)
+                downloaded.parentFile?.mkdirs()
+                downloaded.writeBytes(APK_HEADER)
+                downloaded
+            },
+        )
+        setAutoConnect(false)
+        launch()
+        awaitStatus(R.string.update_available, "2.4")
+        installButton().performClick()
+        idle()
+        awaitStatus(R.string.update_ready, "2.4")
+        // Consume the first hand-off (READY opens the installer once), then drop
+        // the package before the user presses install again (a cleaner or a
+        // low-storage pass can remove it).
+        assertNotNull("the ready package must be handed to the installer", shadowOf(app).nextStartedActivity)
+        assertTrue(downloaded.delete())
+
+        installButton().performClick()
+        idle()
+
+        awaitStatusText(
+            activity.getString(R.string.update_failed, "بستهٔ دریافتی پیدا نشد؛ دوباره دریافت کن"),
+        )
+        assertNull("a missing package must not reach the installer", shadowOf(app).nextStartedActivity)
     }
 
     // ------------------------------------------------------------------ helpers

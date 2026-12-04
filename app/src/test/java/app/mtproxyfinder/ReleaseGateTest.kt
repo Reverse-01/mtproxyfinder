@@ -86,6 +86,45 @@ class ReleaseGateTest {
     }
 
     @Test
+    fun extremeVersionCodesAreHandledWithoutOverflow() {
+        assertEquals(
+            "the largest representable versionCode is installable",
+            ArtifactVerdict.Installable(Int.MAX_VALUE),
+            ReleaseGate.evaluate(Int.MAX_VALUE - 1, ApkIdentity(Int.MAX_VALUE, pinned)),
+        )
+        assertEquals(
+            "the largest representable versionCode cannot install over itself",
+            ArtifactVerdict.NotNewer,
+            ReleaseGate.evaluate(Int.MAX_VALUE, ApkIdentity(Int.MAX_VALUE, pinned)),
+        )
+        for (code in listOf(Int.MIN_VALUE, -2)) {
+            assertTrue(
+                "code=$code must be rejected, not installed",
+                ReleaseGate.evaluate(17, ApkIdentity(code, pinned)) is ArtifactVerdict.Rejected,
+            )
+        }
+    }
+
+    @Test
+    fun aDowngradeIsNeverInstallableHoweverLargeTheGap() {
+        for (installed in listOf(18, 19, 1_000, Int.MAX_VALUE)) {
+            assertEquals(
+                "installed=$installed must not accept an older package",
+                ArtifactVerdict.NotNewer,
+                ReleaseGate.evaluate(installed, ApkIdentity(18, pinned)),
+            )
+        }
+    }
+
+    @Test
+    fun thePinnedDigestIsMatchedExactlyAfterNormalisation() {
+        assertTrue("surrounding whitespace and case are normalised", ReleaseGate.acceptsSigner("  ${pinned.uppercase()}  "))
+        assertFalse("a truncated digest is not the pin", ReleaseGate.acceptsSigner(pinned.dropLast(1)))
+        assertFalse("a longer digest is not the pin", ReleaseGate.acceptsSigner(pinned + "0"))
+        assertFalse("a digest with an inner space is not the pin", ReleaseGate.acceptsSigner(pinned.take(32) + " " + pinned.drop(32)))
+    }
+
+    @Test
     fun everyRejectionCarriesAUserFacingReason() {
         val verdicts = listOf(
             ReleaseGate.evaluate(17, null),

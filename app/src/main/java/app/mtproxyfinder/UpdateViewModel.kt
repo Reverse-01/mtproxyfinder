@@ -1,5 +1,6 @@
 package app.mtproxyfinder
 
+import android.app.Application
 import android.content.Context
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
@@ -17,7 +18,8 @@ import java.io.File
  * installer when [UiState.pendingInstall] is set.
  */
 class UpdateViewModel(
-    private val context: Context,
+    // The application context, never an Activity: this ViewModel survives rotation.
+    private val application: Application,
     private val deps: UpdateDependencies = AppDependencies.update,
 ) : ViewModel() {
 
@@ -48,7 +50,7 @@ class UpdateViewModel(
 
     private var job: Job? = null
     private val prefs by lazy {
-        context.applicationContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        application.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
     }
 
     /** Checks at most once per [CHECK_INTERVAL_MS]; a manual check always runs. */
@@ -111,7 +113,7 @@ class UpdateViewModel(
         _state.update { it.copy(phase = Phase.DOWNLOADING, progress = 0, message = null) }
         job = viewModelScope.launch {
             runCatching {
-                deps.download(context, update) { percent ->
+                deps.download(application, update) { percent ->
                     _state.update { it.copy(progress = percent) }
                 }
             }.onSuccess { file ->
@@ -119,7 +121,7 @@ class UpdateViewModel(
                 // signed it and the versionCode Android would install. A package
                 // from another key, or one that does not raise the installed
                 // versionCode, is deleted instead of being offered.
-                val identity = runCatching { deps.inspectArtifact(context, file) }.getOrNull()
+                val identity = runCatching { deps.inspectArtifact(application, file) }.getOrNull()
                 when (val verdict = ReleaseGate.evaluate(deps.currentVersionCode, identity)) {
                     is ArtifactVerdict.Installable -> _state.update {
                         it.copy(

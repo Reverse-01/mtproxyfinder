@@ -117,6 +117,42 @@ object UpdateChecker {
         return digest.digest().joinToString("") { "%02x".format(it) }
     }
 
+    /**
+     * File name a downloaded package is stored under. The version string comes from
+     * the release tag, which a repository owner controls, so it is stripped down to
+     * `[A-Za-z0-9._-]`, cannot start with a dot and is length-capped: a tag such as
+     * `../../files/evil` must never address anything outside the cache directory.
+     */
+    fun downloadFileName(version: String): String {
+        val safe = version
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trimStart('.')
+            .take(64)
+            .ifBlank { "update" }
+        return "mtproxyfinder-$safe.apk"
+    }
+
+    /**
+     * True when [url] is an absolute URL this updater may download from: HTTPS, or
+     * plain HTTP only for a loopback host. A loopback connection never leaves the
+     * device (it is how local test servers and `adb reverse` are addressed), so it
+     * is not a network downgrade; a remote host over plain HTTP is always refused.
+     */
+    fun isSecureAssetUrl(url: String?): Boolean {
+        val value = url?.trim().orEmpty()
+        if (value.isEmpty()) return false
+        val parsed = runCatching { java.net.URL(value) }.getOrNull() ?: return false
+        val host = parsed.host.orEmpty().trim('[', ']')
+        if (host.isEmpty()) return false
+        return when (parsed.protocol.lowercase()) {
+            "https" -> true
+            "http" -> host.equals("localhost", ignoreCase = true) ||
+                host == "127.0.0.1" || host == "::1"
+
+            else -> false
+        }
+    }
+
     /** True when [file] starts with a ZIP signature, as every APK does. */
     fun looksLikeApk(file: File): Boolean {
         if (!file.isFile || file.length() < 4) return false
@@ -176,6 +212,9 @@ object UpdateChecker {
                 val name = item.optString("name", "")
                 val url = item.optString("browser_download_url", "").trim()
                 if (url.isEmpty() || !name.endsWith(".apk", ignoreCase = true)) continue
+                // A plain-HTTP or malformed asset link is not a download candidate:
+                // there is no insecure fallback and no guessing at another asset.
+                if (!isSecureAssetUrl(url)) continue
                 add(
                     Asset(
                         name = name,
@@ -199,6 +238,10 @@ class UpdateClient(
     private val repo: String,
     private val currentVersion: String,
     private val apiBase: String = DEFAULT_API,
+    // Timeouts are injectable so the failure paths can be tested without waiting
+    // for the production values; the defaults are what ships.
+    private val connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
+    private val readTimeoutMs: Int = READ_TIMEOUT_MS,
 ) {
 
     fun check(): UpdateCheck {
@@ -243,6 +286,12 @@ class UpdateClient(
         onProgress: (Int) -> Unit = {},
     ): File {
         val url = update.apkUrl ?: throw IOException("این ریلیز فایل APK ندارد")
+        // The asset URL is the only thing fetched here, so it must be HTTPS and a
+        // real absolute URL. A plain-HTTP link (downgrade) is refused outright;
+        // there is no insecure fallback and no redirect to another host by us.
+        if (!UpdateChecker.isSecureAssetUrl(url)) {
+            throw IOException("لینک بستهٔ بروزرسانی امن نیست؛ فقط HTTPS پذیرفته می‌شود")
+        }
         if (update.sizeBytes > UpdateChecker.MAX_APK_BYTES) {
             throw IOException("حجم بستهٔ بروزرسانی بیش از حد مجاز است")
         }
@@ -250,8 +299,8 @@ class UpdateClient(
         target.parentFile?.mkdirs()
         val part = File(target.path + ".part")
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
             requestMethod = "GET"
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", USER_AGENT)
@@ -259,7 +308,7 @@ class UpdateClient(
         }
         try {
             val code = connection.responseCode
-            if (code !in 200..299) throw IOException("HTTP $code")
+            if (code !in 200..299) throw httpFailure(code)
             val declared = connection.contentLengthLong.takeIf { it > 0 } ?: update.sizeBytes
             if (declared > UpdateChecker.MAX_APK_BYTES) {
                 throw IOException("حجم بستهٔ بروزرسانی بیش از حد مجاز است")
@@ -290,7 +339,16 @@ class UpdateClient(
         } catch (e: Throwable) {
             part.delete()
             connection.disconnect()
-            throw e
+            // Every transport failure becomes a message the card can show; a raw
+            // "Read timed out" or "Connection refused" is not user-facing.
+            throw when (e) {
+                is java.net.SocketTimeoutException ->
+                    IOException("زمان دریافت بسته به پایان رسید؛ اتصال کند یا ناپایدار است", e)
+                is java.net.UnknownHostException -> IOException("اتصال به GitHub برقرار نشد", e)
+                is javax.net.ssl.SSLException ->
+                    IOException("اتصال امن به GitHub برقرار نشد", e)
+                else -> e
+            }
         }
         connection.disconnect()
 
@@ -322,8 +380,8 @@ class UpdateClient(
 
     private fun request(url: String, accept: String): String {
         val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = CONNECT_TIMEOUT_MS
-            readTimeout = READ_TIMEOUT_MS
+            connectTimeout = connectTimeoutMs
+            readTimeout = readTimeoutMs
             requestMethod = "GET"
             instanceFollowRedirects = true
             setRequestProperty("User-Agent", USER_AGENT)
@@ -351,6 +409,17 @@ class UpdateClient(
         } finally {
             connection.disconnect()
         }
+    }
+
+    /**
+     * A failed asset request in the same plain language as the check path, so a
+     * 403/429/404/5xx never reaches the UI as "HTTP 500".
+     */
+    private fun httpFailure(code: Int): IOException = when (code) {
+        403, 429 -> IOException(RATE_LIMIT_MESSAGE)
+        404 -> IOException("فایل بستهٔ بروزرسانی در این ریلیز پیدا نشد")
+        in 500..599 -> IOException("GitHub پاسخ $code داد؛ کمی بعد دوباره تلاش کن")
+        else -> IOException("دریافت بسته ناموفق بود (HTTP $code)")
     }
 
     private class HttpStatusException(val code: Int) : IOException("HTTP $code") {

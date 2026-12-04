@@ -1,5 +1,6 @@
 package app.mtproxyfinder
 
+import android.annotation.SuppressLint
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.flow.Flow
@@ -476,6 +477,11 @@ class MtProtoProber(
 
     // -------------------------------------------------------------------- crypto
 
+    // MTProto's IGE is built from raw single-block AES operations, so ECB here is
+    // the protocol primitive rather than a data-at-rest mode: there is no padding
+    // and no repetition of a message under a reused (key, iv) pair that ECB's
+    // weakness would need. Lint's pattern check cannot tell the two uses apart.
+    @SuppressLint("GetInstance")
     private class AesCtr(key: ByteArray, iv: ByteArray) {
         private val cipher = Cipher.getInstance("AES/ECB/NoPadding").apply {
             init(Cipher.ENCRYPT_MODE, SecretKeySpec(key, "AES"))

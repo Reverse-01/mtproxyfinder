@@ -24,10 +24,11 @@ data class UpdateDependencies(
     val download: suspend (Context, AppUpdate, (Int) -> Unit) -> File = { context, update, onProgress ->
         withContext(Dispatchers.IO) {
             val directory = File(context.cacheDir, "updates").apply { mkdirs() }
-            val safeVersion = update.version.replace(Regex("[^A-Za-z0-9._-]"), "_")
+            // The version comes from the release tag; downloadFileName strips it to
+            // a safe leaf name so a hostile tag cannot escape this directory.
             UpdateClient(repo, currentVersion).download(
                 update,
-                File(directory, "mtproxyfinder-$safeVersion.apk"),
+                File(directory, UpdateChecker.downloadFileName(update.version)),
                 onProgress,
             )
         }

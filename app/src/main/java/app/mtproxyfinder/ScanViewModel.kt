@@ -1,6 +1,6 @@
 package app.mtproxyfinder
 
-import android.content.Context
+import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import kotlinx.coroutines.Job
@@ -17,7 +17,9 @@ import kotlinx.coroutines.launch
  * last verified list is also cached on disk by [ProxyCache].
  */
 class ScanViewModel(
-    private val context: Context,
+    // The application context, never an Activity: a ViewModel outlives its
+    // Activity, so anything narrower here would be a leak.
+    private val application: Application,
     private val deps: ScanDependencies = AppDependencies.scan,
     private val freshnessTickMs: Long = DEFAULT_FRESHNESS_TICK_MS,
 ) : ViewModel() {
@@ -54,7 +56,7 @@ class ScanViewModel(
         val pending: Int,
     )
 
-    private val cached = ProxyCache.load(context)
+    private val cached = ProxyCache.load(application)
     private val _state = MutableStateFlow(
         UiState(
             verified = cached?.proxies.orEmpty(),
@@ -154,10 +156,10 @@ class ScanViewModel(
 
         _state.value = current.copy(verified = merge.proxies)
         if (merge.proxies.isEmpty()) {
-            ProxyCache.clear(context)
+            ProxyCache.clear(application)
         } else {
             ProxyCache.save(
-                context,
+                application,
                 merge.proxies,
                 scanned = current.scanned,
                 okSources = current.okSources,
@@ -207,7 +209,7 @@ class ScanViewModel(
                 totalSources = fetch.totalSources,
             )
             if (reachable.isEmpty()) {
-                ProxyCache.clear(context)
+                ProxyCache.clear(application)
                 _state.value = summary.copy(phase = Phase.NO_ALIVE, verified = emptyList(), cachedAt = 0L)
                 return@launch
             }
@@ -231,14 +233,14 @@ class ScanViewModel(
             }
 
             if (verified.isEmpty()) {
-                ProxyCache.clear(context)
+                ProxyCache.clear(application)
                 _state.value = summary.copy(phase = Phase.NO_VERIFIED, verified = emptyList())
                 return@launch
             }
 
             val ranked = ProxyRanking.ranked(verified)
             ProxyCache.save(
-                context,
+                application,
                 ranked,
                 scanned = fetch.proxies.size,
                 okSources = fetch.okSources,

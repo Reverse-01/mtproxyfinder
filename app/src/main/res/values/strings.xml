@@ -10,7 +10,6 @@
     <string name="best_meta">پورت %1$d · %2$s · منبع %3$s</string>
     <string name="best_meta_quality">پورت %1$d · %2$s · پایداری %3$d از %4$d تلاش · منبع %5$s</string>
     <string name="row_meta">پورت %1$d · %2$s · %3$s</string>
-    <string name="row_rank_description">رتبهٔ %1$d</string>
     <string name="row_meta_stale">پورت %1$d · %2$s · دادهٔ کهنه</string>
     <string name="freshness_now">سنجیده‌شده همین حالا</string>
     <string name="freshness_minutes">سنجیده‌شده %1$d دقیقه پیش</string>

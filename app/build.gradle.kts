@@ -17,8 +17,8 @@ android {
         applicationId = "app.mtproxyfinder"
         minSdk = 24
         targetSdk = 34
-        versionCode = 18
-        versionName = "2.7"
+        versionCode = 19
+        versionName = "2.8"
         buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
     }
 
@@ -65,6 +65,30 @@ android {
         unitTests {
             isIncludeAndroidResources = true
         }
+    }
+
+    // Static-analysis gate. Security and correctness checks are errors, so a
+    // regression fails `lintRelease` instead of scrolling past as a warning.
+    // Presentation-only checks (text sizes, view depth, dependency versions) stay
+    // warnings: fixing them would restyle the app rather than harden it.
+    lint {
+        abortOnError = true
+        checkReleaseBuilds = true
+        error += listOf(
+            "GetInstance",
+            "StaticFieldLeak",
+            "TrustAllX509TrustManager",
+            "ExportedReceiver",
+            "ExportedService",
+            "GrantAllUris",
+            "UnsafeIntentLaunch",
+            "MutableImplicitPendingIntent",
+            "InsecureBaseConfiguration",
+            "JavascriptInterface",
+            "SetJavaScriptEnabled",
+            "UnspecifiedImmutableFlag",
+            "MissingPermission",
+        )
     }
 }
 

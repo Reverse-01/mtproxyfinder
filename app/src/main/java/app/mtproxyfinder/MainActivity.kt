@@ -102,14 +102,14 @@ class MainActivity : AppCompatActivity() {
         object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                ScanViewModel(applicationContext, AppDependencies.scan) as T
+                ScanViewModel(application, AppDependencies.scan) as T
         }
 
     private fun updateViewModelFactory(): ViewModelProvider.Factory =
         object : ViewModelProvider.Factory {
             @Suppress("UNCHECKED_CAST")
             override fun <T : ViewModel> create(modelClass: Class<T>): T =
-                UpdateViewModel(applicationContext, AppDependencies.update) as T
+                UpdateViewModel(application, AppDependencies.update) as T
         }
 
     private fun render(state: ScanViewModel.UiState) {

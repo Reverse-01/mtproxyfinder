@@ -93,6 +93,7 @@
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:orientation="vertical"
+                    android:paddingStart="2dp"
                     android:paddingEnd="2dp"
                     android:paddingBottom="8dp">
 
@@ -225,12 +226,11 @@
                                 android:gravity="center_vertical"
                                 android:orientation="horizontal">
 
-                                <TextView
+                                <androidx.appcompat.widget.AppCompatTextView
                                     android:id="@+id/best_label"
                                     android:layout_width="wrap_content"
                                     android:layout_height="wrap_content"
                                     android:background="@drawable/bg_pill_accent"
-                                    android:drawableStart="@drawable/ic_star"
                                     android:drawablePadding="5dp"
                                     android:drawableTint="@color/accent"
                                     android:gravity="center_vertical"
@@ -241,7 +241,8 @@
                                     android:text="@string/best_title"
                                     android:textColor="@color/accent"
                                     android:textSize="10sp"
-                                    android:textStyle="bold" />
+                                    android:textStyle="bold"
+                                    app:drawableStartCompat="@drawable/ic_star" />
 
                                 <Space
                                     android:layout_width="0dp"
@@ -656,16 +657,16 @@
                     android:layout_height="1dp"
                     android:layout_weight="1" />
 
-                <TextView
+                <androidx.appcompat.widget.AppCompatTextView
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:drawableStart="@drawable/ic_bolt"
                     android:drawablePadding="3dp"
                     android:drawableTint="@color/accent"
                     android:gravity="center_vertical"
                     android:text="@string/sorted_by_latency"
                     android:textColor="@color/text_secondary"
-                    android:textSize="10sp" />
+                    android:textSize="10sp"
+                    app:drawableStartCompat="@drawable/ic_bolt" />
             </LinearLayout>
 
             <TextView

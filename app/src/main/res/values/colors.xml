@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="bg">#080F16</color>
-    <color name="bg_top">#10202E</color>
     <color name="surface">#121E2A</color>
     <color name="surface_high">#182838</color>
     <color name="stroke">#223447</color>
