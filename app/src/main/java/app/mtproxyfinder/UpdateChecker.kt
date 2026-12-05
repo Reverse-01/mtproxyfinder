@@ -242,6 +242,8 @@ class UpdateClient(
     // for the production values; the defaults are what ships.
     private val connectTimeoutMs: Int = CONNECT_TIMEOUT_MS,
     private val readTimeoutMs: Int = READ_TIMEOUT_MS,
+    // A short pause between attempts; tests set it to 0 so the retry path is not a sleep.
+    private val retryDelayMs: Long = RETRY_DELAY_MS,
 ) {
 
     fun check(): UpdateCheck {
@@ -288,30 +290,48 @@ class UpdateClient(
         val url = update.apkUrl ?: throw IOException("این ریلیز فایل APK ندارد")
         // The asset URL is the only thing fetched here, so it must be HTTPS and a
         // real absolute URL. A plain-HTTP link (downgrade) is refused outright;
-        // there is no insecure fallback and no redirect to another host by us.
+        // there is no insecure fallback.
         if (!UpdateChecker.isSecureAssetUrl(url)) {
-            throw IOException("لینک بستهٔ بروزرسانی امن نیست؛ فقط HTTPS پذیرفته می‌شود")
+            throw IOException(INSECURE_LINK)
         }
         if (update.sizeBytes > UpdateChecker.MAX_APK_BYTES) {
-            throw IOException("حجم بستهٔ بروزرسانی بیش از حد مجاز است")
+            throw IOException(TOO_LARGE)
         }
 
         target.parentFile?.mkdirs()
-        val part = File(target.path + ".part")
-        val connection = (URL(url).openConnection() as HttpURLConnection).apply {
-            connectTimeout = connectTimeoutMs
-            readTimeout = readTimeoutMs
-            requestMethod = "GET"
-            instanceFollowRedirects = true
-            setRequestProperty("User-Agent", USER_AGENT)
-            setRequestProperty("Accept", "application/octet-stream")
+        var lastError: Throwable? = null
+        for (attempt in 1..MAX_ATTEMPTS) {
+            try {
+                return transfer(update, url, target, onProgress)
+            } catch (e: Throwable) {
+                lastError = e
+                // Only a hiccup is retried: a 5xx from the asset host, or a read that
+                // timed out after the connection was up. A digest mismatch, a short
+                // body, an insecure redirect or a 4xx is a decision, never a retry.
+                if (attempt == MAX_ATTEMPTS || !isRetryable(e)) throw friendly(e)
+                if (retryDelayMs > 0) runCatching { Thread.sleep(retryDelayMs) }
+            }
         }
+        throw lastError ?: IOException("دریافت بسته ناموفق بود")
+    }
+
+    /**
+     * One attempt: resolves the asset hop by hop, streams the body into a `.part`
+     * file, then verifies size, ZIP signature and the published digest before the
+     * rename that makes the package visible to the installer.
+     */
+    private fun transfer(
+        update: AppUpdate,
+        url: String,
+        target: File,
+        onProgress: (Int) -> Unit,
+    ): File {
+        val part = File(target.path + ".part")
+        val connection = openAsset(url)
         try {
-            val code = connection.responseCode
-            if (code !in 200..299) throw httpFailure(code)
             val declared = connection.contentLengthLong.takeIf { it > 0 } ?: update.sizeBytes
             if (declared > UpdateChecker.MAX_APK_BYTES) {
-                throw IOException("حجم بستهٔ بروزرسانی بیش از حد مجاز است")
+                throw IOException(TOO_LARGE)
             }
             connection.inputStream.use { input ->
                 part.outputStream().use { output ->
@@ -323,7 +343,7 @@ class UpdateClient(
                         if (read < 0) break
                         written += read
                         if (written > UpdateChecker.MAX_APK_BYTES) {
-                            throw IOException("حجم بستهٔ بروزرسانی بیش از حد مجاز است")
+                            throw IOException(TOO_LARGE)
                         }
                         output.write(buffer, 0, read)
                         if (declared > 0) {
@@ -342,8 +362,7 @@ class UpdateClient(
             // Every transport failure becomes a message the card can show; a raw
             // "Read timed out" or "Connection refused" is not user-facing.
             throw when (e) {
-                is java.net.SocketTimeoutException ->
-                    IOException("زمان دریافت بسته به پایان رسید؛ اتصال کند یا ناپایدار است", e)
+                is java.net.SocketTimeoutException -> IOException(TIMEOUT_MESSAGE, e)
                 is java.net.UnknownHostException -> IOException("اتصال به GitHub برقرار نشد", e)
                 is javax.net.ssl.SSLException ->
                     IOException("اتصال امن به GitHub برقرار نشد", e)
@@ -376,6 +395,75 @@ class UpdateClient(
             throw IOException("ذخیرهٔ بسته ناموفق بود")
         }
         return target
+    }
+
+    /**
+     * Opens the asset, following at most [MAX_REDIRECTS] hops and validating each
+     * destination with [UpdateChecker.isSecureAssetUrl] before a connection is made.
+     * GitHub answers an asset request with a 302 to its object host, so redirects are
+     * required; following them blindly is what would let a downgrade through.
+     */
+    private fun openAsset(url: String): HttpURLConnection {
+        var current = url
+        var hops = 0
+        while (true) {
+            if (!UpdateChecker.isSecureAssetUrl(current)) throw IOException(INSECURE_LINK)
+            val connection = (URL(current).openConnection() as HttpURLConnection).apply {
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                requestMethod = "GET"
+                // Redirects are resolved here, one hop at a time, so every
+                // destination is checked before it is contacted.
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", USER_AGENT)
+                setRequestProperty("Accept", "application/octet-stream")
+            }
+            val code = try {
+                connection.responseCode
+            } catch (e: Throwable) {
+                connection.disconnect()
+                throw e
+            }
+            if (code in 300..399) {
+                val location = connection.getHeaderField("Location")
+                connection.disconnect()
+                if (location.isNullOrBlank()) {
+                    throw IOException("پاسخ تغییرمسیر GitHub نشانی مقصد نداشت")
+                }
+                hops += 1
+                if (hops > MAX_REDIRECTS) {
+                    throw IOException("تغییرمسیرهای پی‌درپی بیش از حد مجاز است")
+                }
+                current = runCatching { URL(URL(current), location.trim()).toString() }
+                    .getOrElse { throw IOException("نشانی مقصد تغییرمسیر معتبر نیست") }
+                continue
+            }
+            if (code !in 200..299) {
+                connection.disconnect()
+                throw AssetStatusException(code, httpFailure(code).message.orEmpty())
+            }
+            return connection
+        }
+    }
+
+    /**
+     * The user-facing form of a transport failure. [openAsset] fails before the
+     * transfer loop is entered, so its raw socket errors are normalised here; a
+     * failure the transfer already translated passes through unchanged.
+     */
+    private fun friendly(error: Throwable): IOException = when (error) {
+        is java.net.SocketTimeoutException -> IOException(TIMEOUT_MESSAGE, error)
+        is java.net.UnknownHostException -> IOException("اتصال به GitHub برقرار نشد", error)
+        is javax.net.ssl.SSLException -> IOException("اتصال امن به GitHub برقرار نشد", error)
+        is IOException -> error
+        else -> IOException("دریافت بسته ناموفق بود", error)
+    }
+
+    /** True for a failure a second request can plausibly fix. */
+    private fun isRetryable(error: Throwable): Boolean = when (error) {
+        is AssetStatusException -> error.code in 500..599
+        is java.net.SocketTimeoutException -> true
+        else -> false
     }
 
     private fun request(url: String, accept: String): String {
@@ -422,6 +510,12 @@ class UpdateClient(
         else -> IOException("دریافت بسته ناموفق بود (HTTP $code)")
     }
 
+    /**
+     * A non-2xx answer for the asset itself. The code is kept (the card is shown the
+     * friendly message) so a 5xx can be retried while a 4xx is final.
+     */
+    private class AssetStatusException(val code: Int, message: String) : IOException(message)
+
     private class HttpStatusException(val code: Int) : IOException("HTTP $code") {
         val friendlyMessage: String
             get() = when (code) {
@@ -437,6 +531,12 @@ class UpdateClient(
         const val READ_TIMEOUT_MS = 20_000
         const val MAX_RESPONSE_BYTES = 512 * 1024
         const val USER_AGENT = "MTProxyFinder-Android"
+        const val MAX_ATTEMPTS = 3
+        const val MAX_REDIRECTS = 5
+        const val RETRY_DELAY_MS = 400L
+        const val INSECURE_LINK = "لینک بستهٔ بروزرسانی امن نیست؛ فقط HTTPS پذیرفته می‌شود"
+        const val TOO_LARGE = "حجم بستهٔ بروزرسانی بیش از حد مجاز است"
+        const val TIMEOUT_MESSAGE = "زمان دریافت بسته به پایان رسید؛ اتصال کند یا ناپایدار است"
         const val RATE_LIMIT_MESSAGE =
             "سهمیهٔ بررسی بروزرسانی تمام شد؛ کمی بعد دوباره تلاش کن"
         val REPO_PATTERN = Regex("""^[A-Za-z0-9._-]+/[A-Za-z0-9._-]+$""")

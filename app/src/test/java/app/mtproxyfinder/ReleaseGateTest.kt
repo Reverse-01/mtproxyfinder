@@ -1,7 +1,9 @@
 package app.mtproxyfinder
 
+import org.junit.Assert.assertArrayEquals
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -70,6 +72,32 @@ class ReleaseGateTest {
             "an older versionCode cannot install over a newer build",
             ArtifactVerdict.NotNewer,
             ReleaseGate.evaluate(18, ApkIdentity(17, pinned)),
+        )
+    }
+
+    @Test
+    fun theCertificateComparedToThePinIsTheOneAndroidWouldAuthorise() {
+        val installed = "installed-key".toByteArray()
+        val stranger = "unrelated-key".toByteArray()
+        val matching = ByteArray(32) { 7 }
+
+        val chosen = UpdateInstaller.authorisingSigner(
+            remoteSigners = listOf(stranger, matching),
+            installedSigners = listOf(installed, matching),
+        )
+
+        assertArrayEquals(
+            "a co-signed package must be judged by the signer the installed app carries",
+            matching,
+            chosen,
+        )
+        assertEquals(
+            UpdateInstaller.certificateSha256(matching),
+            UpdateInstaller.certificateSha256(chosen!!),
+        )
+        assertNull(
+            "no overlapping signer means Android would refuse the install",
+            UpdateInstaller.authorisingSigner(listOf(stranger), listOf(installed)),
         )
     }
 

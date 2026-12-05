@@ -105,7 +105,8 @@ class UpdateFailurePathsTest {
 
     @Test
     fun aServerErrorOnTheAssetIsReportedWithoutAnEnglishSocketMessage() {
-        server.enqueue(MockResponse().setResponseCode(500))
+        // A 5xx is retried, so every attempt has to fail before the card reports it.
+        repeat(3) { server.enqueue(MockResponse().setResponseCode(500)) }
         val target = File(temp.root, "app.apk")
 
         val error = assertThrows(IOException::class.java) { client().download(update(size = 0), target) }
@@ -113,6 +114,7 @@ class UpdateFailurePathsTest {
         val message = error.message.orEmpty()
         assertTrue("the status must be named: $message", message.contains("500"))
         assertTrue("the message must be user-facing, was '$message'", message.contains("تلاش کن"))
+        assertEquals("one attempt plus two retries", 3, server.requestCount)
         assertFalse(target.exists())
     }
 
@@ -333,7 +335,14 @@ class UpdateFailurePathsTest {
     // ------------------------------------------------------------------- helpers
 
     private fun client(readTimeoutMs: Int = 20_000) =
-        UpdateClient(REPO, "2.2", apiBase = server.url("/").toString().trimEnd('/'), readTimeoutMs = readTimeoutMs)
+        UpdateClient(
+            REPO,
+            "2.2",
+            apiBase = server.url("/").toString().trimEnd('/'),
+            readTimeoutMs = readTimeoutMs,
+            // No sleep between attempts: the retry path is exercised, not waited on.
+            retryDelayMs = 0,
+        )
 
     private fun update(size: Long = APK_BYTES.size.toLong(), sha256: String? = null) = AppUpdate(
         version = "2.3",

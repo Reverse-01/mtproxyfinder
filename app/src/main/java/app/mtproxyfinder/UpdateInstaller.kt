@@ -58,10 +58,10 @@ object UpdateInstaller {
             .getOrNull() ?: return null
         val remoteSigners = signers(archive)
         val localSigners = signers(installed)
-        if (remoteSigners.isEmpty() || localSigners.isEmpty()) return null
         // Android only replaces an app when the new package carries a signer the
-        // installed app already has; anything else can never install.
-        if (localSigners.none { local -> remoteSigners.any { it.contentEquals(local) } }) return null
+        // installed app already has; that certificate is also the one the update is
+        // authorised by, so it is the one the gate must compare to the pinned key.
+        val authorising = authorisingSigner(remoteSigners, localSigners) ?: return null
         @Suppress("DEPRECATION")
         val versionCode = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
             archive.longVersionCode
@@ -70,9 +70,18 @@ object UpdateInstaller {
         }
         return ApkIdentity(
             versionCode = versionCode.takeIf { it in 1..Int.MAX_VALUE.toLong() }?.toInt(),
-            signerSha256 = remoteSigners.firstOrNull()?.let(::certificateSha256),
+            signerSha256 = certificateSha256(authorising),
         )
     }
+
+    /**
+     * The certificate Android would authorise the update by: the first remote signer
+     * the installed app already carries. A package can carry several signers, and
+     * only an overlapping one permits the install, so taking merely the first signer
+     * would compare the wrong certificate against the pinned key.
+     */
+    fun authorisingSigner(remoteSigners: List<ByteArray>, installedSigners: List<ByteArray>): ByteArray? =
+        remoteSigners.firstOrNull { remote -> installedSigners.any { it.contentEquals(remote) } }
 
     /** SHA-256 of the DER certificate bytes, as `apksigner --print-certs` reports it. */
     fun certificateSha256(certificate: ByteArray): String =

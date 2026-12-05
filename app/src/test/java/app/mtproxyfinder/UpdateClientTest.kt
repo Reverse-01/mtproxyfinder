@@ -137,6 +137,59 @@ class UpdateClientTest {
     }
 
     @Test
+    fun aRedirectThatDowngradesToPlainHttpIsRefusedBeforeTheHopIsRequested() {
+        server.enqueue(
+            MockResponse()
+                .setResponseCode(302)
+                .setHeader("Location", "http://mirror.example.test/app.apk"),
+        )
+        val target = File(temp.root, "app.apk")
+
+        val error = assertThrows(IOException::class.java) {
+            UpdateClient(REPO, "2.2", apiBase = apiBase(), retryDelayMs = 0)
+                .download(update(size = APK_BYTES.size.toLong()), target)
+        }
+
+        assertTrue("was '${error.message}'", error.message.orEmpty().contains("امن نیست"))
+        assertEquals("the downgraded hop must never be contacted", 1, server.requestCount)
+        assertFalse(target.exists())
+        assertFalse(File("${target.path}.part").exists())
+    }
+
+    @Test
+    fun anEndlessRedirectChainStopsAtTheHopLimit() {
+        repeat(6) { index ->
+            server.enqueue(
+                MockResponse()
+                    .setResponseCode(302)
+                    .setHeader("Location", server.url("/hop$index")),
+            )
+        }
+        val target = File(temp.root, "app.apk")
+
+        val error = assertThrows(IOException::class.java) {
+            UpdateClient(REPO, "2.2", apiBase = apiBase(), retryDelayMs = 0)
+                .download(update(size = APK_BYTES.size.toLong()), target)
+        }
+
+        assertTrue("was '${error.message}'", error.message.orEmpty().contains("بیش از حد مجاز"))
+        assertEquals("the first request plus five hops", 6, server.requestCount)
+    }
+
+    @Test
+    fun aTransientServerErrorOnTheAssetIsRetriedAndTheDownloadStillSucceeds() {
+        server.enqueue(MockResponse().setResponseCode(500))
+        server.enqueue(MockResponse().setBody(Buffer().write(APK_BYTES)))
+        val target = File(temp.root, "app.apk")
+
+        val file = UpdateClient(REPO, "2.2", apiBase = apiBase(), retryDelayMs = 0)
+            .download(update(size = APK_BYTES.size.toLong()), target)
+
+        assertArrayEquals(APK_BYTES, file.readBytes())
+        assertEquals("a 5xx must be retried once here", 2, server.requestCount)
+    }
+
+    @Test
     fun anHtmlErrorPageIsNeverInstalledAsAnApk() {
         server.enqueue(MockResponse().setBody("<html>captive portal</html>"))
         val target = File(temp.root, "app.apk")
