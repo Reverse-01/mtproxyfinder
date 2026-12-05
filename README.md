@@ -11,10 +11,11 @@ source snapshot.
 ## How the updater uses it
 
 - The app reads `GET /repos/Reverse-01/mtproxyfinder/releases/latest`.
-- The release tag is the app version (`v2.9`), so a newer tag means an update.
+- The release tag is the app version (`v3.0`), so a newer tag means an update.
 - The asset is named `mtproxyfinder-<version>.apk` and is the only file the app downloads.
 - GitHub publishes the asset's `sha256:` digest, and the app verifies the downloaded bytes against
-  it before offering the install.
+  it before offering the install. A download cut short is resumed with a `Range` request instead of
+  starting over, and the resumed bytes are verified the same way.
 - The install decision is made from the downloaded package itself: its signing certificate must be
   the pinned channel certificate, and its `versionCode` (read from the APK) must be strictly higher
   than the installed build. Neither the release body nor the asset name takes part in that
@@ -33,10 +34,10 @@ Each release body must state the package version, because the updater refuses a 
 `versionCode` does not strictly increase over the installed build:
 
 ```
-- versionName: 2.9
-- versionCode: 20
-- asset: mtproxyfinder-2.9.apk
-- size: 4927199 bytes
+- versionName: 3.0
+- versionCode: 21
+- asset: mtproxyfinder-3.0.apk
+- size: 4928327 bytes
 - sha256: <64 hex chars>
 ```
 
@@ -44,6 +45,7 @@ Each release body must state the package version, because the updater refuses a 
 
 | release | versionCode | APK |
 | --- | --- | --- |
+| v3.0 | 21 | `mtproxyfinder-3.0.apk` |
 | v2.9 | 20 | `mtproxyfinder-2.9.apk` |
 | v2.8 | 19 | `mtproxyfinder-2.8.apk` |
 | v2.7 | 18 | `mtproxyfinder-2.7.apk` |
