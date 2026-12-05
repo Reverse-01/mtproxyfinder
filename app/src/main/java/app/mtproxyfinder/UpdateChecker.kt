@@ -316,9 +316,14 @@ class UpdateClient(
     }
 
     /**
-     * One attempt: resolves the asset hop by hop, streams the body into a `.part`
-     * file, then verifies size, ZIP signature and the published digest before the
-     * rename that makes the package visible to the installer.
+     * One attempt: resumes a partial `.part` file when the host allows it, streams
+     * the rest, then verifies size, ZIP signature and the published digest before
+     * the rename that makes the package visible to the installer.
+     *
+     * A partial file survives a failed attempt on purpose: a mobile connection that
+     * drops after 4 of 5 MB must continue from 4 MB, not start over. Every resumed
+     * byte is still covered by the size and digest checks at the end, so a stale or
+     * foreign `.part` fails closed instead of being installed.
      */
     private fun transfer(
         update: AppUpdate,
@@ -327,16 +332,64 @@ class UpdateClient(
         onProgress: (Int) -> Unit,
     ): File {
         val part = File(target.path + ".part")
-        val connection = openAsset(url)
+        val expectedTotal = update.sizeBytes.takeIf { it > 0 }
+        var resumeFrom = if (part.isFile) part.length() else 0L
+        // Without a published size there is nothing to validate a resume against,
+        // and a part that is not smaller than the package cannot be continued.
+        if (expectedTotal == null || resumeFrom >= expectedTotal) resumeFrom = 0L
+
+        // A 416 means the stored part is not a usable prefix (for example it is
+        // longer than the release, or came from a different package): start over.
+        var connection = try {
+            openAsset(url, resumeFrom)
+        } catch (e: AssetStatusException) {
+            if (resumeFrom > 0 && e.code == HTTP_RANGE_NOT_SATISFIABLE) {
+                part.delete()
+                resumeFrom = 0L
+                openAsset(url)
+            } else {
+                throw e
+            }
+        }
+        if (resumeFrom > 0) {
+            connection = when (connection.responseCode) {
+                HttpURLConnection.HTTP_PARTIAL -> {
+                    val range = parseContentRange(connection.getHeaderField("Content-Range"))
+                    val continuesSamePackage = range != null &&
+                        range.start == resumeFrom &&
+                        (range.total == null || range.total == expectedTotal)
+                    if (continuesSamePackage) {
+                        connection
+                    } else {
+                        // A 206 for another range or another total is not ours to append.
+                        connection.disconnect()
+                        part.delete()
+                        resumeFrom = 0L
+                        openAsset(url)
+                    }
+                }
+
+                else -> {
+                    // 200 means the host ignored Range: the body starts at byte 0.
+                    resumeFrom = 0L
+                    connection
+                }
+            }
+        }
+
+        val append = resumeFrom > 0L
         try {
-            val declared = connection.contentLengthLong.takeIf { it > 0 } ?: update.sizeBytes
-            if (declared > UpdateChecker.MAX_APK_BYTES) {
+            val declared = connection.contentLengthLong.takeIf { it > 0 } ?: 0L
+            val total = expectedTotal
+                ?: (resumeFrom + declared).takeIf { it > 0 }
+                ?: 0L
+            if (total > UpdateChecker.MAX_APK_BYTES) {
                 throw IOException(TOO_LARGE)
             }
             connection.inputStream.use { input ->
-                part.outputStream().use { output ->
+                java.io.FileOutputStream(part, append).use { output ->
                     val buffer = ByteArray(64 * 1024)
-                    var written = 0L
+                    var written = resumeFrom
                     var lastPercent = -1
                     while (true) {
                         val read = input.read(buffer)
@@ -346,8 +399,8 @@ class UpdateClient(
                             throw IOException(TOO_LARGE)
                         }
                         output.write(buffer, 0, read)
-                        if (declared > 0) {
-                            val percent = ((written * 100) / declared).toInt().coerceIn(0, 100)
+                        if (total > 0) {
+                            val percent = ((written * 100) / total).toInt().coerceIn(0, 100)
                             if (percent != lastPercent) {
                                 lastPercent = percent
                                 onProgress(percent)
@@ -357,8 +410,9 @@ class UpdateClient(
                 }
             }
         } catch (e: Throwable) {
-            part.delete()
             connection.disconnect()
+            // The partial file is deliberately kept so the next attempt (or the next
+            // launch) can continue it; a definitive verdict below deletes it.
             // Every transport failure becomes a message the card can show; a raw
             // "Read timed out" or "Connection refused" is not user-facing.
             throw when (e) {
@@ -371,7 +425,7 @@ class UpdateClient(
         }
         connection.disconnect()
 
-        if (update.sizeBytes > 0 && part.length() != update.sizeBytes) {
+        if (expectedTotal != null && part.length() != expectedTotal) {
             part.delete()
             throw IOException("فایل دریافتی کامل نیست")
         }
@@ -380,7 +434,7 @@ class UpdateClient(
             throw IOException("فایل دریافتی یک بستهٔ اندروید معتبر نیست")
         }
         // When the release publishes a digest, the bytes on disk must match it:
-        // a truncated or swapped package is never handed to the installer.
+        // a truncated, swapped or wrongly resumed package is never handed over.
         val expected = update.sha256
         if (expected != null && UpdateChecker.fileSha256(part) != expected) {
             part.delete()
@@ -398,12 +452,29 @@ class UpdateClient(
     }
 
     /**
-     * Opens the asset, following at most [MAX_REDIRECTS] hops and validating each
+     * Parses `bytes 1024-2047/4096`. Returns null for anything else, so an
+     * unreadable Content-Range is treated as "cannot resume", never as "resume".
+     */
+    private fun parseContentRange(value: String?): ContentRange? {
+        val text = value?.trim().orEmpty()
+        if (!text.startsWith("bytes ", ignoreCase = true)) return null
+        val spec = text.substring(5).trim()
+        val range = spec.substringBefore('/').trim()
+        val start = range.substringBefore('-').trim().toLongOrNull() ?: return null
+        val totalText = spec.substringAfter('/', "").trim()
+        return ContentRange(start, totalText.toLongOrNull())
+    }
+
+    private data class ContentRange(val start: Long, val total: Long?)
+
+    /**
+     * Opens the asset, asking from [rangeFrom] when a partial download is being
+     * continued, following at most [MAX_REDIRECTS] hops and validating each
      * destination with [UpdateChecker.isSecureAssetUrl] before a connection is made.
      * GitHub answers an asset request with a 302 to its object host, so redirects are
      * required; following them blindly is what would let a downgrade through.
      */
-    private fun openAsset(url: String): HttpURLConnection {
+    private fun openAsset(url: String, rangeFrom: Long = 0L): HttpURLConnection {
         var current = url
         var hops = 0
         while (true) {
@@ -417,6 +488,7 @@ class UpdateClient(
                 instanceFollowRedirects = false
                 setRequestProperty("User-Agent", USER_AGENT)
                 setRequestProperty("Accept", "application/octet-stream")
+                if (rangeFrom > 0) setRequestProperty("Range", "bytes=$rangeFrom-")
             }
             val code = try {
                 connection.responseCode
@@ -533,6 +605,7 @@ class UpdateClient(
         const val USER_AGENT = "MTProxyFinder-Android"
         const val MAX_ATTEMPTS = 3
         const val MAX_REDIRECTS = 5
+        const val HTTP_RANGE_NOT_SATISFIABLE = 416
         const val RETRY_DELAY_MS = 400L
         const val INSECURE_LINK = "لینک بستهٔ بروزرسانی امن نیست؛ فقط HTTPS پذیرفته می‌شود"
         const val TOO_LARGE = "حجم بستهٔ بروزرسانی بیش از حد مجاز است"
