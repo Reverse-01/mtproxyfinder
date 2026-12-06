@@ -1,5 +1,5 @@
 {
-  "url": "https://tmpfiles.org/dl/1796525370.7c9a1d3ef3c5b1cb/wRApz3UnDB1f/mtproxyfinder-3.3-source.tar.gz",
+  "url": "https://tmpfiles.org/dl/1796524774.e3d48517ad6e7cad/wRApz3UnDB1f/mtproxyfinder-3.3-source.tar.gz",
   "sha256": "e7faa52ed11a06131afac62b195b99abe21057c0aa09a21fd17693e0153a5519",
   "message": "release 3.3: the publish gate inspects the APK with no Android SDK — versionCode is read from the binary manifest and the pinned certificate is found in the APK, so neither check is skipped on the runner any more"
 }
