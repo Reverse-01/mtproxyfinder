@@ -57,6 +57,19 @@ if [ "${1:-}" != "--offline" ]; then
                 failures=$((failures + 1)) ;;
         esac
     done
+
+    # Publishing must prove what it published, not just upload it.
+    body=$(curl -fsSL --max-time 20 \
+        "https://raw.githubusercontent.com/Reverse-01/mtproxyfinder/main/.github/workflows/attach-release-apk.yml" 2>/dev/null)
+    case "$body" in
+        *"tools/verify-release.py"*"--require-latest"*)
+            echo "PASS  attach-release-apk.yml verifies the release it publishes" ;;
+        "")
+            echo "SKIP  attach-release-apk.yml could not be fetched (network unavailable)" ;;
+        *)
+            echo "FAIL  attach-release-apk.yml publishes without running tools/verify-release.py"
+            failures=$((failures + 1)) ;;
+    esac
 fi
 
 echo
