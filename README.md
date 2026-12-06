@@ -11,7 +11,7 @@ source snapshot.
 ## How the updater uses it
 
 - The app reads `GET /repos/Reverse-01/mtproxyfinder/releases/latest`.
-- The release tag is the app version (`v3.0`), so a newer tag means an update.
+- The release tag is the app version (`v3.1`), so a newer tag means an update.
 - The asset is named `mtproxyfinder-<version>.apk` and is the only file the app downloads.
 - GitHub publishes the asset's `sha256:` digest, and the app verifies the downloaded bytes against
   it before offering the install. A download cut short is resumed with a `Range` request instead of
@@ -34,10 +34,10 @@ Each release body must state the package version, because the updater refuses a 
 `versionCode` does not strictly increase over the installed build:
 
 ```
-- versionName: 3.0
-- versionCode: 21
-- asset: mtproxyfinder-3.0.apk
-- size: 4928327 bytes
+- versionName: 3.1
+- versionCode: 22
+- asset: mtproxyfinder-3.1.apk
+- size: 4928271 bytes
 - sha256: <64 hex chars>
 ```
 
@@ -45,6 +45,7 @@ Each release body must state the package version, because the updater refuses a 
 
 | release | versionCode | APK |
 | --- | --- | --- |
+| v3.1 | 22 | `mtproxyfinder-3.1.apk` |
 | v3.0 | 21 | `mtproxyfinder-3.0.apk` |
 | v2.9 | 20 | `mtproxyfinder-2.9.apk` |
 | v2.8 | 19 | `mtproxyfinder-2.8.apk` |
