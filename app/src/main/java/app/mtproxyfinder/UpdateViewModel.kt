@@ -105,7 +105,7 @@ class UpdateViewModel(
             _state.update {
                 it.copy(
                     phase = Phase.FAILED,
-                    message = "این ریلیز فایل APK ندارد؛ از صفحهٔ انتشار دریافت کن",
+                    message = "این ریلیز بستهٔ APK قابل‌شناسایی ندارد؛ از صفحهٔ انتشار دریافت کن",
                 )
             }
             return

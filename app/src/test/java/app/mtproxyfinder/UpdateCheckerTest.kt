@@ -94,6 +94,60 @@ class UpdateCheckerTest {
     }
 
     @Test
+    fun theAssetNamedForTheReleaseWinsOverAnotherApkOfTheSameApp() {
+        // A release that also publishes a per-ABI build: both names mention the app,
+        // so "first name containing mtproxy" would hand the user the arm64 package
+        // on any device. The exact release name must win.
+        val result = UpdateChecker.parseRelease(
+            releaseJson(
+                tag = "v3.1",
+                assets = """
+                    {"name":"mtproxyfinder-3.1-arm64.apk","browser_download_url":"https://example.test/arm64.apk","size":10},
+                    {"name":"mtproxyfinder-3.1.apk","browser_download_url":"https://example.test/app.apk","size":20}
+                """.trimIndent(),
+            ),
+            currentVersion = "3.0",
+        )
+
+        val update = (result as UpdateCheck.Available).update
+        assertEquals("https://example.test/app.apk", update.apkUrl)
+        assertEquals("mtproxyfinder-3.1.apk", update.apkName)
+    }
+
+    @Test
+    fun severalApksThatDoNotIdentifyTheAppAreNotGuessedAt() {
+        val result = UpdateChecker.parseRelease(
+            releaseJson(
+                tag = "v3.1",
+                assets = """
+                    {"name":"crash-report.apk","browser_download_url":"https://example.test/a.apk","size":10},
+                    {"name":"symbols.apk","browser_download_url":"https://example.test/b.apk","size":20}
+                """.trimIndent(),
+            ),
+            currentVersion = "3.0",
+        )
+
+        val update = (result as UpdateCheck.Available).update
+        assertNull("an arbitrary pick would download the wrong package", update.apkUrl)
+        assertTrue("the user must still be able to open the release page", update.releaseUrl.isNotBlank())
+    }
+
+    @Test
+    fun aLoneApkIsAcceptedEvenWhenItsNameIsUnconventional() {
+        val result = UpdateChecker.parseRelease(
+            releaseJson(
+                tag = "v3.1",
+                assets = """
+                    {"name":"release.apk","browser_download_url":"https://example.test/only.apk","size":20}
+                """.trimIndent(),
+            ),
+            currentVersion = "3.0",
+        )
+
+        assertEquals("https://example.test/only.apk", (result as UpdateCheck.Available).update.apkUrl)
+    }
+
+    @Test
     fun aReleaseWithoutAnApkIsStillReportedSoThePageCanBeOpened() {
         val result = UpdateChecker.parseRelease(
             releaseJson(tag = "v2.4", assets = ""),

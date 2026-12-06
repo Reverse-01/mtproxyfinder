@@ -76,10 +76,11 @@ object UpdateChecker {
         if (tag.isBlank()) return UpdateCheck.Failed("این ریلیز برچسب نسخه ندارد")
         if (!isNewer(tag, currentVersion)) return UpdateCheck.UpToDate
 
-        val asset = apkAsset(root.optJSONArray("assets"))
+        val version = tag.removePrefix("v").removePrefix("V").trim()
+        val asset = apkAsset(version, root.optJSONArray("assets"))
         return UpdateCheck.Available(
             AppUpdate(
-                version = tag.removePrefix("v").removePrefix("V").trim(),
+                version = version,
                 releaseUrl = root.optString("html_url", "").trim(),
                 apkUrl = asset?.url,
                 apkName = asset?.name.orEmpty(),
@@ -201,10 +202,15 @@ object UpdateChecker {
     )
 
     /**
-     * Picks the release APK. A release can carry other artifacts, so an APK whose
-     * name mentions the app wins; otherwise the first APK is used.
+     * Picks the release APK. A release can carry other artifacts, so the name the app
+     * itself publishes (`mtproxyfinder-<version>.apk`) wins, then any APK whose name
+     * mentions the app.
+     *
+     * When nothing identifies the app, only a lone APK is accepted: with several
+     * unrelated packages there is no way to tell which one is meant, and downloading
+     * a guess ends in a rejected install instead of the right package.
      */
-    private fun apkAsset(assets: JSONArray?): Asset? {
+    private fun apkAsset(version: String, assets: JSONArray?): Asset? {
         if (assets == null) return null
         val candidates = buildList {
             for (index in 0 until assets.length()) {
@@ -225,8 +231,9 @@ object UpdateChecker {
                 )
             }
         }
-        return candidates.firstOrNull { it.name.contains("mtproxy", ignoreCase = true) }
-            ?: candidates.firstOrNull()
+        return candidates.firstOrNull { it.name.equals(downloadFileName(version), ignoreCase = true) }
+            ?: candidates.firstOrNull { it.name.contains("mtproxy", ignoreCase = true) }
+            ?: candidates.singleOrNull()
     }
 }
 
