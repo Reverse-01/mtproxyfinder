@@ -1,0 +1,5 @@
+{
+  "url": "https://tmpfiles.org/dl/1796526048.be32dd3b4b0d7cda/wbAnzPVx5Nki/mtproxyfinder-3.4-source.tar.gz",
+  "sha256": "79b9cd974e82ca2102292229cc4fa1681f24ea9b5426b9a1897f4a49938bec12",
+  "message": "release 3.4: the publish gate verifies the APK Signature Scheme v2 signature with the pinned certificate's public key, so a package with the right certificate but tampered signed data is rejected even with no Android SDK"
+}
