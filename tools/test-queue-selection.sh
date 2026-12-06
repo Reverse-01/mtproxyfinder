@@ -26,13 +26,13 @@ check() { # check <label> <expected> <actual>
 }
 
 mkdir -p "$TMP/source-queue"
-for v in v2.7 v2.8 v2.9 v2.10 v3.0 v3.1; do : > "$TMP/source-queue/$v.json"; done
+for v in v2.7 v2.8 v2.9 v2.10 v3.0 v3.1 v3.2; do : > "$TMP/source-queue/$v.json"; done
 
 sort_v() { (cd "$TMP" && ls source-queue/*.json | sort -V | tail -1); }
 sort_plain() { (cd "$TMP" && ls source-queue/*.json | sort | tail -1); }
 
-check "version sort selects the highest version" "source-queue/v3.1.json" "$(sort_v)"
-check "plain sort also selects v3.1 (naming is safe too)" "source-queue/v3.1.json" "$(sort_plain)"
+check "version sort selects the highest version" "source-queue/v3.2.json" "$(sort_v)"
+check "plain sort also selects v3.2 (naming is safe too)" "source-queue/v3.2.json" "$(sort_plain)"
 
 # The exact defect: without -V, v2.10 loses to v2.9.
 mkdir -p "$TMP/old"
