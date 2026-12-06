@@ -8,15 +8,17 @@ files and wrapper, committed by the `sync-source` workflow). The `release-queue/
 `source-queue/` folders feed the GitHub Actions workflows that attach a release asset and sync a
 source snapshot. Attaching an asset now ends with `tools/verify-release.py`, which re-reads the
 release, downloads the asset again and fails the job unless size, sha256, the published digest,
-the `versionCode` and the signer all match the build. Those two checks work without an
-Android SDK: the versionCode is read from the binary `AndroidManifest.xml`, and the APK Signature
+the `versionCode` and the signer all match the build. Those checks work without an
+Android SDK: the versionCode is read from the binary `AndroidManifest.xml`, the APK Signature
 Scheme v2 signature over the signed data is verified with the public key of the pinned
-certificate — carrying the right certificate is not enough.
+certificate, and the APK content digest (ZIP entries, central directory, EOCD) is recomputed
+and compared with the digest inside the signed data — carrying the right certificate is not
+enough, and neither is a valid signature over signed data whose ZIP contents were altered.
 
 ## How the updater uses it
 
 - The app reads `GET /repos/Reverse-01/mtproxyfinder/releases/latest`.
-- The release tag is the app version (`v3.4`), so a newer tag means an update.
+- The release tag is the app version (`v3.5`), so a newer tag means an update.
 - The asset is named `mtproxyfinder-<version>.apk` and is the only file the app downloads.
 - GitHub publishes the asset's `sha256:` digest, and the app verifies the downloaded bytes against
   it before offering the install. A download cut short is resumed with a `Range` request instead of
@@ -39,9 +41,9 @@ Each release body must state the package version, because the updater refuses a 
 `versionCode` does not strictly increase over the installed build:
 
 ```
-- versionName: 3.4
-- versionCode: 25
-- asset: mtproxyfinder-3.4.apk
+- versionName: 3.5
+- versionCode: 26
+- asset: mtproxyfinder-3.5.apk
 - size: 4928267 bytes
 - sha256: <64 hex chars>
 ```
@@ -50,6 +52,7 @@ Each release body must state the package version, because the updater refuses a 
 
 | release | versionCode | APK |
 | --- | --- | --- |
+| v3.5 | 26 | `mtproxyfinder-3.5.apk` |
 | v3.4 | 25 | `mtproxyfinder-3.4.apk` |
 | v3.3 | 24 | `mtproxyfinder-3.3.apk` |
 | v3.2 | 23 | `mtproxyfinder-3.2.apk` |
