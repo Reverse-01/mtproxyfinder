@@ -180,6 +180,53 @@ PY
         --repo Reverse-01/mtproxyfinder --tag v9.9 --asset mtproxyfinder-9.9.apk \
         --size "$T_SIZE" --sha256 "$T_SHA" --metadata "$TMP/tampered.json" \
         --local-file "$TMP/tampered.apk" --version-code 23 --signer "$CERT"
+
+    # The signed data can be genuine while the ZIP entries are not: flip one byte
+    # of entry data just before the signing block, leaving the certificate and the
+    # v2 signed data untouched. The signature still verifies, so before 3.5 only
+    # the recomputed content digest caught this.
+    python3 - "$REAL_APK" "$TMP/tampered_zip.apk" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("vr", "tools/verify-release.py")
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+with open(sys.argv[1], "rb") as handle:
+    data = bytearray(handle.read())
+block_start = module._signing_block_start(bytes(data))
+if block_start is None:
+    raise SystemExit("no APK Signing Block to work around")
+offset = block_start - 4
+data[offset] ^= 0xFF
+with open(sys.argv[2], "wb") as handle:
+    handle.write(data)
+print(f"tampered ZIP entry byte at {offset} (signing block untouched)")
+PY
+    Z_SIZE=$(stat -c%s "$TMP/tampered_zip.apk")
+    Z_SHA=$(sha256sum "$TMP/tampered_zip.apk" | cut -d' ' -f1)
+    python3 - "$TMP/tampered_zip.json" "$Z_SIZE" "$Z_SHA" <<'PY'
+import json, sys
+path, size, sha = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+open(path, "w").write(json.dumps({
+    "tag_name": "v9.9",
+    "assets": [{"name": "mtproxyfinder-9.9.apk", "size": size, "state": "uploaded",
+                "digest": "sha256:" + sha,
+                "browser_download_url": "https://example.test/asset.apk"}],
+}))
+PY
+    env -u ANDROID_HOME -u ANDROID_SDK_ROOT python3 "$VERIFY" \
+        --repo Reverse-01/mtproxyfinder --tag v9.9 --asset mtproxyfinder-9.9.apk \
+        --size "$Z_SIZE" --sha256 "$Z_SHA" --metadata "$TMP/tampered_zip.json" \
+        --local-file "$TMP/tampered_zip.apk" --version-code 23 --signer "$CERT" \
+        > "$TMP/out.txt" 2>&1
+    got=$?
+    if [ "$got" = "1" ] && grep -q '^FAIL  APK contents match the signed digest' "$TMP/out.txt" \
+        && grep -q '^PASS  APK v2 signature verifies' "$TMP/out.txt"; then
+        echo "PASS  an APK with altered ZIP entry bytes is rejected by the content digest (exit 1)"
+    else
+        echo "FAIL  an APK with altered ZIP entry bytes: expected exit 1 with the content-digest FAIL, got exit $got"
+        sed 's/^/      | /' "$TMP/out.txt"
+        failures=$((failures + 1))
+    fi
 else
     echo "SKIP  real-APK cases (apk/mtproxyfinder-3.2.apk not present)"
 fi

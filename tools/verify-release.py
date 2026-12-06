@@ -294,6 +294,97 @@ def rsa_public_key(certificate):
     return (int.from_bytes(values[0][1], "big"), int.from_bytes(values[1][1], "big"))
 
 
+def _signing_block_start(data):
+    """Absolute offset of the APK Signing Block, or None."""
+    magic = data.rfind(APK_SIG_BLOCK_MAGIC)
+    if magic < 24:
+        return None
+    size_pos = magic - 8
+    size = int.from_bytes(data[size_pos:magic], "little")
+    start = magic + 8 - size
+    if start < 0 or int.from_bytes(data[start:start + 8], "little") != size:
+        return None
+    return start
+
+
+def apk_content_digest(path):
+    """Recompute the v2 content digest of the APK, without an Android SDK.
+
+    APK Signature Scheme v2 protects three sections: the bytes before the signing
+    block, the ZIP Central Directory, and the End of Central Directory with its
+    central-directory offset rewritten to the signing block's start. Each section
+    is split into 1 MiB chunks; each chunk digest is over 0xa5, the chunk length
+    (uint32 LE) and the chunk; the top digest is over 0x5a, the chunk count
+    (uint32 LE) and the chunk digests in order.
+
+    The 3.4 verifier checked only the signature over the v2 signed data, so a
+    package whose ZIP entries or central directory had been altered while its
+    signed data stayed intact still passed. This is the digest that covers them.
+    """
+    with open(path, "rb") as handle:
+        data = handle.read()
+    block_start = _signing_block_start(data)
+    if block_start is None:
+        return None
+    eocd = data.rfind(b"PK\x05\x06")
+    if eocd < 0:
+        return None
+    cd_size = int.from_bytes(data[eocd + 12:eocd + 16], "little")
+    cd_offset = int.from_bytes(data[eocd + 16:eocd + 20], "little")
+    if cd_offset + cd_size > len(data) or cd_offset > eocd:
+        return None
+    tail = bytearray(data[eocd:])
+    tail[16:20] = block_start.to_bytes(4, "little")
+    sections = (data[:block_start], data[cd_offset:cd_offset + cd_size], bytes(tail))
+    chunk_digests = []
+    for section in sections:
+        for at in range(0, len(section), 1 << 20):
+            chunk = section[at:at + (1 << 20)]
+            chunk_digests.append(
+                hashlib.sha256(b"\xa5" + len(chunk).to_bytes(4, "little") + chunk).digest())
+    return hashlib.sha256(
+        b"\x5a" + len(chunk_digests).to_bytes(4, "little") + b"".join(chunk_digests)).hexdigest()
+
+
+def v2_signed_digests(data):
+    """{signature algorithm id: content digest} from the first v2 signer."""
+    found = _signing_block_value(data, V2_BLOCK_ID)
+    if found is None:
+        return {}
+    _, value = found
+    try:
+        signers, _ = _take(value, 0)
+        signer, _ = _take(signers, 0)
+        signed_data, _ = _take(signer, 0)
+        digests_blob, _ = _take(signed_data, 0)
+    except (IndexError, ValueError):
+        return {}
+    digests = {}
+    pos = 0
+    while pos < len(digests_blob):
+        record, pos = _take(digests_blob, pos)
+        algorithm = int.from_bytes(record[0:4], "little")
+        digest, _ = _take(record, 4)
+        digests[algorithm] = digest
+    return digests
+
+
+def verify_v2_content_digest(path):
+    """The APK's ZIP contents must hash to the digest the signer declared."""
+    with open(path, "rb") as handle:
+        data = handle.read()
+    declared = v2_signed_digests(data)
+    expected = declared.get(ALG_RSA_PKCS1_SHA256)
+    if expected is None:
+        return False, "no SHA-256 content digest in the v2 block"
+    actual = apk_content_digest(path)
+    if actual is None:
+        return False, "the APK layout is not a plain v2 layout (signing block or EOCD not found)"
+    if actual != expected.hex():
+        return False, "ZIP entries / central directory do not match the signed digest"
+    return True, "ZIP entries, central directory and EOCD match the signed digest"
+
+
 def verify_v2_signature(path, expected_cert):
     """Verify the APK Signature Scheme v2 block without apksigner.
 
@@ -454,6 +545,11 @@ def main():
                 ok, detail = verify_v2_signature(path, expected_cert)
                 report.add(ok, "APK v2 signature verifies against the pinned certificate",
                            detail)
+                # The signature vouches for the signed data; the signed data digests
+                # vouch for the ZIP entries, central directory and EOCD. Recompute it
+                # so an asset with altered entries cannot pass on the signature alone.
+                ok, detail = verify_v2_content_digest(path)
+                report.add(ok, "APK contents match the signed digest", detail)
         else:
             report.skip("APK signer is the pinned certificate", "--signer not given")
 
