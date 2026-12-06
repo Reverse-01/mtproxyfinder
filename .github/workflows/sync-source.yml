@@ -14,7 +14,7 @@ jobs:
           fetch-depth: 0
       - id: q
         run: |
-          entry=$(ls source-queue/*.json | sort | tail -1)
+          entry=$(ls source-queue/*.json | sort -V | tail -1)
           python3 - "$entry" >> "$GITHUB_OUTPUT" <<'PY'
           import json, sys
           d = json.load(open(sys.argv[1]))

@@ -19,7 +19,7 @@ jobs:
         id: q
         run: |
           set -euo pipefail
-          entry=$(ls release-queue/*.json | sort | tail -1)
+          entry=$(ls release-queue/*.json | sort -V | tail -1)
           python3 - "$entry" >> "$GITHUB_OUTPUT" <<'PY'
           import json, sys
           with open(sys.argv[1]) as handle:

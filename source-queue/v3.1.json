@@ -1,0 +1,5 @@
+{
+  "url": "https://tmpfiles.org/dl/1796521194.0c09fc93f694ca28/wEASzYnsiqkS/mtproxyfinder-3.1-source.tar.gz",
+  "sha256": "10d44055bc789cafd199125161f8e62f31e247a2dfa8a8ef944321856d5153d7",
+  "message": "release 3.1: the updater takes the APK named for the release (mtproxyfinder-<version>.apk) instead of the first APK that mentions the app, and refuses to guess when several unrelated APKs are attached; release queue entries are selected by version"
+}
