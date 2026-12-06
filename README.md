@@ -9,13 +9,14 @@ files and wrapper, committed by the `sync-source` workflow). The `release-queue/
 source snapshot. Attaching an asset now ends with `tools/verify-release.py`, which re-reads the
 release, downloads the asset again and fails the job unless size, sha256, the published digest,
 the `versionCode` and the signer all match the build. Those two checks work without an
-Android SDK: the versionCode is read from the binary `AndroidManifest.xml` and the pinned
-certificate is looked for in the APK itself.
+Android SDK: the versionCode is read from the binary `AndroidManifest.xml`, and the APK Signature
+Scheme v2 signature over the signed data is verified with the public key of the pinned
+certificate — carrying the right certificate is not enough.
 
 ## How the updater uses it
 
 - The app reads `GET /repos/Reverse-01/mtproxyfinder/releases/latest`.
-- The release tag is the app version (`v3.3`), so a newer tag means an update.
+- The release tag is the app version (`v3.4`), so a newer tag means an update.
 - The asset is named `mtproxyfinder-<version>.apk` and is the only file the app downloads.
 - GitHub publishes the asset's `sha256:` digest, and the app verifies the downloaded bytes against
   it before offering the install. A download cut short is resumed with a `Range` request instead of
@@ -38,10 +39,10 @@ Each release body must state the package version, because the updater refuses a 
 `versionCode` does not strictly increase over the installed build:
 
 ```
-- versionName: 3.3
-- versionCode: 24
-- asset: mtproxyfinder-3.3.apk
-- size: 4928271 bytes
+- versionName: 3.4
+- versionCode: 25
+- asset: mtproxyfinder-3.4.apk
+- size: 4928267 bytes
 - sha256: <64 hex chars>
 ```
 
@@ -49,6 +50,7 @@ Each release body must state the package version, because the updater refuses a 
 
 | release | versionCode | APK |
 | --- | --- | --- |
+| v3.4 | 25 | `mtproxyfinder-3.4.apk` |
 | v3.3 | 24 | `mtproxyfinder-3.3.apk` |
 | v3.2 | 23 | `mtproxyfinder-3.2.apk` |
 | v3.1 | 22 | `mtproxyfinder-3.1.apk` |
