@@ -24,8 +24,8 @@ jobs:
           import json, sys
           with open(sys.argv[1]) as handle:
               data = json.load(handle)
-          for key in ("url", "tag", "asset_name", "sha256"):
-              print(f"{key}={data[key]}")
+          for key in ("url", "tag", "asset_name", "sha256", "size", "signer", "version_code"):
+              print(f"{key}={data.get(key, '')}")
           PY
 
       - name: Download and verify SHA-256
@@ -43,3 +43,21 @@ jobs:
           gh release upload "${{ steps.q.outputs.tag }}" \
             "/tmp/${{ steps.q.outputs.asset_name }}" \
             --clobber --repo "${{ github.repository }}"
+
+      # Publishing used to end at the upload: two channel defects of the last
+      # rounds (a queue entry chosen by textual sort, an APK picked by guessing at
+      # its name) could be published without anything proving what the asset was.
+      # This step re-reads the release and downloads the asset again; any mismatch
+      # fails the job instead of reporting a successful upload.
+      - name: Verify the published asset
+        run: |
+          set -euo pipefail
+          python3 tools/verify-release.py \
+            --repo "${{ github.repository }}" \
+            --tag "${{ steps.q.outputs.tag }}" \
+            --asset "${{ steps.q.outputs.asset_name }}" \
+            --size "${{ steps.q.outputs.size }}" \
+            --sha256 "${{ steps.q.outputs.sha256 }}" \
+            --signer "${{ steps.q.outputs.signer }}" \
+            --version-code "${{ steps.q.outputs.version_code }}" \
+            --require-latest

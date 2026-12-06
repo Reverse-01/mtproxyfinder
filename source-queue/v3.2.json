@@ -1,0 +1,5 @@
+{
+  "url": "https://tmpfiles.org/dl/1796523629.a3efe3de120ab99b/wgAJzWUrKWQM/mtproxyfinder-3.2-source.tar.gz",
+  "sha256": "e68a1e67a79ebf403d7108d25069a91ac8fad109cbc8fbce86d38a5a4bac807b",
+  "message": "release 3.2: publishing verifies itself — tools/verify-release.py re-reads the release, downloads the asset again and fails the job on any size, sha256, digest, versionCode or signer mismatch"
+}
