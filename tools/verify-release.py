@@ -100,6 +100,105 @@ def android_tool(name):
     return None
 
 
+def _axml_strings(chunk):
+    """Decode a binary-XML string pool."""
+    header_size = int.from_bytes(chunk[2:4], "little")
+    count = int.from_bytes(chunk[8:12], "little")
+    flags = int.from_bytes(chunk[16:20], "little")
+    strings_start = int.from_bytes(chunk[20:24], "little")
+    utf8 = bool(flags & 0x100)
+    values = []
+    for index in range(count):
+        at = header_size + 4 * index
+        offset = int.from_bytes(chunk[at:at + 4], "little")
+        pos = strings_start + offset
+        if pos >= len(chunk):
+            values.append("")
+            continue
+        if utf8:
+            # UTF-8 pool: a 1-or-2 byte utf16 length, then a 1-or-2 byte byte length.
+            first = chunk[pos]
+            pos += 2 if first & 0x80 else 1
+            length = chunk[pos]
+            pos += 1
+            if length & 0x80:
+                length = ((length & 0x7F) << 8) | chunk[pos]
+                pos += 1
+            values.append(chunk[pos:pos + length].decode("utf-8", "replace"))
+        else:
+            length = int.from_bytes(chunk[pos:pos + 2], "little")
+            pos += 2
+            if length & 0x8000:
+                length = ((length & 0x7FFF) << 16) | int.from_bytes(chunk[pos:pos + 2], "little")
+                pos += 2
+            values.append(chunk[pos:pos + 2 * length].decode("utf-16-le", "replace"))
+    return values
+
+
+def apk_version_code(path):
+    """android:versionCode from the binary manifest, with no Android SDK present.
+
+    The publishing runner has no aapt2, which is why this check used to be
+    skipped there and an asset with the wrong versionCode could pass the gate.
+    """
+    import zipfile
+    try:
+        with zipfile.ZipFile(path) as archive:
+            xml = archive.read("AndroidManifest.xml")
+    except Exception:
+        return None
+    if len(xml) < 8 or int.from_bytes(xml[0:2], "little") != 0x0003:
+        return None
+    strings = []
+    pos = 8
+    while pos + 8 <= len(xml):
+        chunk_type = int.from_bytes(xml[pos:pos + 2], "little")
+        chunk_size = int.from_bytes(xml[pos + 4:pos + 8], "little")
+        if chunk_size < 8 or pos + chunk_size > len(xml):
+            break
+        chunk = xml[pos:pos + chunk_size]
+        if chunk_type == 0x0001:
+            strings = _axml_strings(chunk)
+        elif chunk_type == 0x0102 and len(chunk) >= 30:
+            name_index = int.from_bytes(chunk[20:24], "little")
+            attribute_start = int.from_bytes(chunk[24:26], "little")
+            attribute_size = int.from_bytes(chunk[26:28], "little")
+            attribute_count = int.from_bytes(chunk[28:30], "little")
+            name = strings[name_index] if name_index < len(strings) else ""
+            if name == "manifest":
+                base = 16 + attribute_start
+                for index in range(attribute_count):
+                    at = base + index * attribute_size
+                    if at + 20 > len(chunk):
+                        break
+                    key_index = int.from_bytes(chunk[at + 4:at + 8], "little")
+                    key = strings[key_index] if key_index < len(strings) else ""
+                    if key == "versionCode":
+                        return int.from_bytes(chunk[at + 16:at + 20], "little")
+        pos += chunk_size
+    return None
+
+
+def embedded_certificate_digests(data):
+    """SHA-256 of every DER certificate carried in the APK.
+
+    Without apksigner this proves the asset carries the pinned certificate bytes
+    (it does not re-do apksigner's full signature verification, which the local
+    run still does when the SDK is present).
+    """
+    digests = set()
+    index = 0
+    while True:
+        index = data.find(b"\x30\x82", index)
+        if index < 0:
+            return digests
+        length = int.from_bytes(data[index + 2:index + 4], "big")
+        end = index + 4 + length
+        if 200 < length and end <= len(data):
+            digests.add(hashlib.sha256(data[index:end]).hexdigest())
+        index += 1
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo", required=True)
@@ -163,25 +262,38 @@ def main():
             magic = handle.read(4)
         report.add(magic == b"PK\x03\x04", "downloaded bytes are an APK archive", magic.hex())
 
-        aapt2 = android_tool("aapt2")
-        if aapt2 and args.version_code is not None:
-            output = subprocess.run([aapt2, "dump", "badging", path],
-                                    capture_output=True, text=True).stdout
-            first = output.splitlines()[0] if output else ""
-            report.add(f"versionCode='{args.version_code}'" in first,
-                       "APK versionCode matches", first[:120])
+        if args.version_code is not None:
+            aapt2 = android_tool("aapt2")
+            if aapt2:
+                output = subprocess.run([aapt2, "dump", "badging", path],
+                                        capture_output=True, text=True).stdout
+                first = output.splitlines()[0] if output else ""
+                report.add(f"versionCode='{args.version_code}'" in first,
+                           "APK versionCode matches", first[:120])
+            else:
+                # No Android SDK on the runner: read the binary manifest directly.
+                native = apk_version_code(path)
+                report.add(native == args.version_code,
+                           "APK versionCode matches (binary manifest)",
+                           f"{native} vs {args.version_code}")
         else:
-            report.skip("APK versionCode matches", "aapt2 or --version-code unavailable")
+            report.skip("APK versionCode matches", "--version-code not given")
 
-        apksigner = android_tool("apksigner")
-        if apksigner and expected_cert:
-            output = subprocess.run([apksigner, "verify", "--print-certs", path],
-                                    capture_output=True, text=True).stdout
-            report.add(expected_cert in output.lower(), "APK signer is the pinned certificate",
-                       expected_cert[:16] + "...")
+        if expected_cert:
+            apksigner = android_tool("apksigner")
+            if apksigner:
+                output = subprocess.run([apksigner, "verify", "--print-certs", path],
+                                        capture_output=True, text=True).stdout
+                report.add(expected_cert in output.lower(),
+                           "APK signer is the pinned certificate", expected_cert[:16] + "...")
+            else:
+                with open(path, "rb") as handle:
+                    digests = embedded_certificate_digests(handle.read())
+                report.add(expected_cert in digests,
+                           "APK carries the pinned certificate",
+                           f"{len(digests)} certificate(s), wanted {expected_cert[:16]}...")
         else:
-            report.skip("APK signer is the pinned certificate",
-                        "apksigner or --signer unavailable")
+            report.skip("APK signer is the pinned certificate", "--signer not given")
 
     return report.finish()
 

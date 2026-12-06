@@ -51,9 +51,10 @@ run() { # run <label> <expected-status> <args...>
     fi
 }
 
+# The fixture bytes are not a real APK, so the format/metadata cases below pass no
+# --version-code/--signer; the real-APK cases further down cover those two.
 base=(--repo Reverse-01/mtproxyfinder --tag v9.9 --asset mtproxyfinder-9.9.apk
-      --size "$SIZE" --sha256 "$SHA" --signer "$CERT" --version-code 99
-      --local-file "$TMP/asset.apk")
+      --size "$SIZE" --sha256 "$SHA" --local-file "$TMP/asset.apk")
 
 metadata "$TMP/good.json" "sha256:$SHA"
 run "an honest release passes" 0 "${base[@]}" --metadata "$TMP/good.json"
@@ -99,6 +100,53 @@ run "bytes that are not an APK fail" 1 \
     --repo Reverse-01/mtproxyfinder --tag v9.9 --asset mtproxyfinder-9.9.apk \
     --size "$NOTZIP_SIZE" --sha256 "$NOTZIP_SHA" \
     --local-file "$TMP/notzip.apk" --metadata "$TMP/notzip.json"
+
+# --- the publishing runner has no Android SDK ---------------------------------
+# These cases run with ANDROID_HOME unset, like ubuntu-latest in the workflow. The
+# versionCode and signer checks used to be SKIPped there, so an asset with the
+# wrong versionCode or another signature could pass the publish gate.
+run_nosdk() { # run_nosdk <label> <expected-status> <args...>
+    local label="$1" want="$2"
+    shift 2
+    env -u ANDROID_HOME -u ANDROID_SDK_ROOT python3 "$VERIFY" "$@" > "$TMP/out.txt" 2>&1
+    local got=$?
+    local skipped
+    skipped=$(grep -c '^SKIP  APK' "$TMP/out.txt" || true)
+    if [ "$got" = "$want" ] && [ "$skipped" = "0" ]; then
+        echo "PASS  $label (exit $got, no APK check skipped)"
+    else
+        echo "FAIL  $label: expected exit $want and no skipped APK check, got exit $got with $skipped skip(s)"
+        sed 's/^/      | /' "$TMP/out.txt"
+        failures=$((failures + 1))
+    fi
+}
+
+REAL_APK=apk/mtproxyfinder-3.2.apk
+if [ -f "$REAL_APK" ]; then
+    REAL_SIZE=$(stat -c%s "$REAL_APK")
+    REAL_SHA=$(sha256sum "$REAL_APK" | cut -d' ' -f1)
+    python3 - "$TMP/real.json" "$REAL_SIZE" "$REAL_SHA" <<'PY'
+import json, sys
+path, size, sha = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+open(path, "w").write(json.dumps({
+    "tag_name": "v9.9",
+    "assets": [{"name": "mtproxyfinder-9.9.apk", "size": size, "state": "uploaded",
+                "digest": "sha256:" + sha,
+                "browser_download_url": "https://example.test/asset.apk"}],
+}))
+PY
+    real=(--repo Reverse-01/mtproxyfinder --tag v9.9 --asset mtproxyfinder-9.9.apk
+          --size "$REAL_SIZE" --sha256 "$REAL_SHA" --metadata "$TMP/real.json"
+          --local-file "$REAL_APK")
+    run_nosdk "a real APK is inspected with no Android SDK at all" 0 \
+        "${real[@]}" --version-code 23 --signer "$CERT"
+    run_nosdk "a wrong versionCode is caught without aapt2" 1 \
+        "${real[@]}" --version-code 24 --signer "$CERT"
+    run_nosdk "another certificate is caught without apksigner" 1 \
+        "${real[@]}" --version-code 23 --signer "$(printf '0%.0s' {1..64})"
+else
+    echo "SKIP  real-APK cases (apk/mtproxyfinder-3.2.apk not present)"
+fi
 
 echo
 if [ "$failures" -eq 0 ]; then
