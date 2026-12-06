@@ -1,0 +1,5 @@
+{
+  "url": "https://tmpfiles.org/dl/1796527851.40c43fd15a0287a8/wfAHzXLTTg66/mtproxyfinder-3.5-source.tar.gz",
+  "sha256": "c21d4a8744200be70198f8d1ef3771ac93020b98af631b3c386e80cc167ce298",
+  "message": "release 3.5: the publish gate recomputes the APK content digest (ZIP entries, central directory, EOCD) and compares it with the digest in the v2 signed data, so an asset whose entries were altered is rejected even with no Android SDK"
+}
