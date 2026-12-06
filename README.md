@@ -6,12 +6,14 @@ This repository holds the updater's release artifacts (the signed APK assets and
 the source snapshot the current release was built and tagged from** (`app/src`, the Gradle build
 files and wrapper, committed by the `sync-source` workflow). The `release-queue/` and
 `source-queue/` folders feed the GitHub Actions workflows that attach a release asset and sync a
-source snapshot.
+source snapshot. Attaching an asset now ends with `tools/verify-release.py`, which re-reads the
+release, downloads the asset again and fails the job unless size, sha256, the published digest,
+the `versionCode` and the signer all match the build.
 
 ## How the updater uses it
 
 - The app reads `GET /repos/Reverse-01/mtproxyfinder/releases/latest`.
-- The release tag is the app version (`v3.1`), so a newer tag means an update.
+- The release tag is the app version (`v3.2`), so a newer tag means an update.
 - The asset is named `mtproxyfinder-<version>.apk` and is the only file the app downloads.
 - GitHub publishes the asset's `sha256:` digest, and the app verifies the downloaded bytes against
   it before offering the install. A download cut short is resumed with a `Range` request instead of
@@ -34,9 +36,9 @@ Each release body must state the package version, because the updater refuses a 
 `versionCode` does not strictly increase over the installed build:
 
 ```
-- versionName: 3.1
-- versionCode: 22
-- asset: mtproxyfinder-3.1.apk
+- versionName: 3.2
+- versionCode: 23
+- asset: mtproxyfinder-3.2.apk
 - size: 4928271 bytes
 - sha256: <64 hex chars>
 ```
@@ -45,6 +47,7 @@ Each release body must state the package version, because the updater refuses a 
 
 | release | versionCode | APK |
 | --- | --- | --- |
+| v3.2 | 23 | `mtproxyfinder-3.2.apk` |
 | v3.1 | 22 | `mtproxyfinder-3.1.apk` |
 | v3.0 | 21 | `mtproxyfinder-3.0.apk` |
 | v2.9 | 20 | `mtproxyfinder-2.9.apk` |
