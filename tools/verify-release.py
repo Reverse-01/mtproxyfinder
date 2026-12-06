@@ -179,24 +179,185 @@ def apk_version_code(path):
     return None
 
 
-def embedded_certificate_digests(data):
-    """SHA-256 of every DER certificate carried in the APK.
+APK_SIG_BLOCK_MAGIC = b"APK Sig Block 42"
+V2_BLOCK_ID = 0x7109871A
+ALG_RSA_PKCS1_SHA256 = 0x0103
+SHA256_DIGEST_INFO = bytes.fromhex("3031300d060960864801650304020105000420")
 
-    Without apksigner this proves the asset carries the pinned certificate bytes
-    (it does not re-do apksigner's full signature verification, which the local
-    run still does when the SDK is present).
+
+def _signing_block_value(data, block_id):
+    """(absolute offset, bytes) of one APK Signing Block entry, or None.
+
+    The signing block sits between the ZIP entries and the central directory, so
+    it is located by its magic, not by the end of the file.
     """
-    digests = set()
-    index = 0
-    while True:
-        index = data.find(b"\x30\x82", index)
-        if index < 0:
-            return digests
-        length = int.from_bytes(data[index + 2:index + 4], "big")
-        end = index + 4 + length
-        if 200 < length and end <= len(data):
-            digests.add(hashlib.sha256(data[index:end]).hexdigest())
-        index += 1
+    magic = data.rfind(APK_SIG_BLOCK_MAGIC)
+    if magic < 24:
+        return None
+    size_pos = magic - 8
+    size = int.from_bytes(data[size_pos:magic], "little")
+    # `size` counts the pairs, the trailing size field and the magic. The block
+    # starts 8 bytes before that, at its own leading size field.
+    start = magic + 8 - size
+    if start < 0 or int.from_bytes(data[start:start + 8], "little") != size:
+        return None
+    pos = start + 8
+    limit = size_pos
+    while pos + 12 <= limit:
+        length = int.from_bytes(data[pos:pos + 8], "little")
+        pair_id = int.from_bytes(data[pos + 8:pos + 12], "little")
+        value_start = pos + 12
+        value_end = pos + 8 + length
+        if value_end > limit:
+            return None
+        if pair_id == block_id:
+            return value_start, data[value_start:value_end]
+        pos = value_end
+    return None
+
+
+def v2_signed_data_location(data):
+    """Absolute (start, end) of the first signer's signed-data payload, or None."""
+    found = _signing_block_value(data, V2_BLOCK_ID)
+    if found is None:
+        return None
+    value_start, value = found
+    try:
+        signers_len = int.from_bytes(value[0:4], "little")
+        signers = value[4:4 + signers_len]
+        signer_len = int.from_bytes(signers[0:4], "little")
+        signer = signers[4:4 + signer_len]
+        signed_len = int.from_bytes(signer[0:4], "little")
+        # value = [signers len][signers]; signers = [signer len][signer];
+        # signer = [signed-data len][signed data]...
+        signed_start = value_start + 12
+        signed_end = signed_start + signed_len
+        if signed_len <= 0 or signed_end > len(data):
+            return None
+        return signed_start, signed_end
+    except IndexError:
+        return None
+
+
+def _take(buffer, pos):
+    """Read one length-prefixed (u32) field."""
+    length = int.from_bytes(buffer[pos:pos + 4], "little")
+    start = pos + 4
+    return buffer[start:start + length], start + length
+
+
+def _der_tlv(buffer, pos):
+    """Read one DER TLV; returns (tag, content, next position)."""
+    tag = buffer[pos]
+    pos += 1
+    length = buffer[pos]
+    pos += 1
+    if length & 0x80:
+        count = length & 0x7F
+        length = int.from_bytes(buffer[pos:pos + count], "big")
+        pos += count
+    return tag, buffer[pos:pos + length], pos + length
+
+
+def _der_children(content):
+    children = []
+    pos = 0
+    while pos < len(content):
+        tag, value, pos = _der_tlv(content, pos)
+        children.append((tag, value))
+    return children
+
+
+def rsa_public_key(certificate):
+    """(n, e) from a DER certificate's SubjectPublicKeyInfo."""
+    tag, body, _ = _der_tlv(certificate, 0)
+    if tag != 0x30:
+        return None
+    tbs = _der_children(body)[0][1]
+    spki = None
+    for child_tag, child in _der_children(tbs):
+        if child_tag != 0x30:
+            continue
+        parts = _der_children(child)
+        if len(parts) == 2 and parts[0][0] == 0x30 and parts[1][0] == 0x03:
+            spki = parts[1][1]
+            break
+    if spki is None:
+        return None
+    inner = spki[1:]  # drop the unused-bits byte
+    tag, key_body, _ = _der_tlv(inner, 0)
+    if tag != 0x30:
+        return None
+    values = _der_children(key_body)
+    if len(values) < 2:
+        return None
+    return (int.from_bytes(values[0][1], "big"), int.from_bytes(values[1][1], "big"))
+
+
+def verify_v2_signature(path, expected_cert):
+    """Verify the APK Signature Scheme v2 block without apksigner.
+
+    The 3.3 fallback only matched the pinned certificate's bytes inside the APK,
+    so a package carrying the right certificate with a tampered signed-data blob
+    passed the gate. Here the signature over signed-data is verified with the
+    public key of that same certificate, and the pinned certificate must be one of
+    the signer's certificates.
+    """
+    with open(path, "rb") as handle:
+        data = handle.read()
+    found = _signing_block_value(data, V2_BLOCK_ID)
+    if found is None:
+        return False, "no APK Signature Scheme v2 block"
+    _, value = found
+    try:
+        signers, _ = _take(value, 0)
+        signer, _ = _take(signers, 0)
+    except (IndexError, ValueError):
+        return False, "the v2 signer could not be parsed"
+    # signer layout: signed-data, signatures, public key
+    try:
+        signed_data, pos = _take(signer, 0)
+        signatures, pos = _take(signer, pos)
+        public_key, pos = _take(signer, pos)
+        digests, p = _take(signed_data, 0)
+        certificates_blob, p = _take(signed_data, p)
+    except (IndexError, ValueError):
+        return False, "v2 signed data could not be parsed"
+
+    certificates = []
+    pos = 0
+    while pos < len(certificates_blob):
+        cert, pos = _take(certificates_blob, pos)
+        certificates.append(cert)
+    pinned = [c for c in certificates if hashlib.sha256(c).hexdigest() == expected_cert]
+    if not pinned:
+        return False, f"the pinned certificate is not in the signer's {len(certificates)} certificate(s)"
+
+    keys = rsa_public_key(pinned[0])
+    if keys is None:
+        return False, "the pinned certificate does not carry an RSA public key"
+    n, e = keys
+    size = (n.bit_length() + 7) // 8
+
+    checked = 0
+    pos = 0
+    while pos < len(signatures):
+        # Each signature is a length-prefixed record: algorithm ID, then the blob.
+        record, pos = _take(signatures, pos)
+        algorithm = int.from_bytes(record[0:4], "little")
+        signature, _ = _take(record, 4)
+        if algorithm != ALG_RSA_PKCS1_SHA256:
+            continue
+        checked += 1
+        message = pow(int.from_bytes(signature, "big"), e, n).to_bytes(size, "big")
+        digest = hashlib.sha256(signed_data).digest()
+        padding = size - 3 - len(SHA256_DIGEST_INFO) - len(digest)
+        expected = b"\x00\x01" + b"\xff" * padding + b"\x00" + SHA256_DIGEST_INFO + digest
+        if padding < 8 or message != expected:
+            return False, "signed data does not match its signature"
+    if checked == 0:
+        return False, "no RSA PKCS#1 v1.5 SHA-256 signature in the v2 block"
+    return True, f"v2 signed data verifies with the pinned certificate ({checked} signature(s))"
 
 
 def main():
@@ -287,11 +448,12 @@ def main():
                 report.add(expected_cert in output.lower(),
                            "APK signer is the pinned certificate", expected_cert[:16] + "...")
             else:
-                with open(path, "rb") as handle:
-                    digests = embedded_certificate_digests(handle.read())
-                report.add(expected_cert in digests,
-                           "APK carries the pinned certificate",
-                           f"{len(digests)} certificate(s), wanted {expected_cert[:16]}...")
+                # No apksigner: verify the v2 signature ourselves, with the public
+                # key of the pinned certificate. Carrying the certificate bytes is
+                # not enough — the signed data must actually match the signature.
+                ok, detail = verify_v2_signature(path, expected_cert)
+                report.add(ok, "APK v2 signature verifies against the pinned certificate",
+                           detail)
         else:
             report.skip("APK signer is the pinned certificate", "--signer not given")
 

@@ -144,6 +144,42 @@ PY
         "${real[@]}" --version-code 24 --signer "$CERT"
     run_nosdk "another certificate is caught without apksigner" 1 \
         "${real[@]}" --version-code 23 --signer "$(printf '0%.0s' {1..64})"
+
+    # The certificate can be genuine while the signed data is not: flip one byte
+    # inside the v2 signed-data blob and keep the certificate intact. Before 3.4
+    # the no-SDK path only matched certificate bytes, so this passed.
+    python3 - "$REAL_APK" "$TMP/tampered.apk" <<'PY'
+import importlib.util, sys
+spec = importlib.util.spec_from_file_location("vr", "tools/verify-release.py")
+module = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(module)
+with open(sys.argv[1], "rb") as handle:
+    data = bytearray(handle.read())
+location = module.v2_signed_data_location(bytes(data))
+if location is None:
+    raise SystemExit("no v2 signed data to tamper with")
+start, end = location
+data[end - 1] ^= 0xFF
+with open(sys.argv[2], "wb") as handle:
+    handle.write(data)
+print(f"tampered signed-data byte at {end - 1} (certificate untouched)")
+PY
+    T_SIZE=$(stat -c%s "$TMP/tampered.apk")
+    T_SHA=$(sha256sum "$TMP/tampered.apk" | cut -d' ' -f1)
+    python3 - "$TMP/tampered.json" "$T_SIZE" "$T_SHA" <<'PY'
+import json, sys
+path, size, sha = sys.argv[1], int(sys.argv[2]), sys.argv[3]
+open(path, "w").write(json.dumps({
+    "tag_name": "v9.9",
+    "assets": [{"name": "mtproxyfinder-9.9.apk", "size": size, "state": "uploaded",
+                "digest": "sha256:" + sha,
+                "browser_download_url": "https://example.test/asset.apk"}],
+}))
+PY
+    run_nosdk "an APK whose v2 signed data was tampered with is rejected" 1 \
+        --repo Reverse-01/mtproxyfinder --tag v9.9 --asset mtproxyfinder-9.9.apk \
+        --size "$T_SIZE" --sha256 "$T_SHA" --metadata "$TMP/tampered.json" \
+        --local-file "$TMP/tampered.apk" --version-code 23 --signer "$CERT"
 else
     echo "SKIP  real-APK cases (apk/mtproxyfinder-3.2.apk not present)"
 fi
