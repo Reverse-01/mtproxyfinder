@@ -1,0 +1,5 @@
+{
+  "url": "https://tmpfiles.org/dl/1796605895.78b1666c29e57d81/wiARzuPAScMG/mtproxyfinder-3.7-source.tar.gz",
+  "sha256": "ce12a3ac5a9d4700775362586bf7b757eb41786efcd8ae1ccfdfe8e5408ece52",
+  "message": "release 3.7: the APK is byte-reproducible from the source at its tag (no Play dependency-metadata block, no version-control-info file), with tools/rebuild-compare.sh and a reproducible-build document"
+}
