@@ -1,0 +1,5 @@
+{
+  "url": "https://tmpfiles.org/dl/1796603960.eae8e5df39c0b69a/wUAcz7mmsqIt/mtproxyfinder-3.6.1-source.tar.gz",
+  "sha256": "e9853079bf3f14e92bde04355f4e7d8baa73b9459f35ff6dd8de01bd41bec014",
+  "message": "tooling 3.6.1: the signing-scheme policy and content-digest checks run on the SDK (apksigner) path too, not only when no Android SDK is present"
+}
