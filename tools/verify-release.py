@@ -748,12 +748,17 @@ def main():
                 # The signature vouches for the signed data; the signed data digests
                 # vouch for the ZIP entries, central directory and EOCD. Recompute it
                 # so an asset with altered entries cannot pass on the signature alone.
-                ok, detail = verify_v2_content_digest(path)
-                report.add(ok, "APK contents match the signed digest", detail)
-                ok, detail = verify_signature_policy(path, expected_cert)
-                report.add(ok, "signature scheme policy is the pinned one", detail)
         else:
             report.skip("APK signer is the pinned certificate", "--signer not given")
+
+        if expected_cert:
+            # These two run whether or not an Android SDK is present: apksigner
+            # accepts more than the channel does, so its verdict alone must not
+            # decide whether a release ships.
+            ok, detail = verify_v2_content_digest(path)
+            report.add(ok, "APK contents match the signed digest", detail)
+            ok, detail = verify_signature_policy(path, expected_cert)
+            report.add(ok, "signature scheme policy is the pinned one", detail)
 
     return report.finish()
 

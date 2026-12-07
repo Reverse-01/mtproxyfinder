@@ -21,10 +21,10 @@ import sys
 path = sys.argv[1]
 lines = open(path).read().splitlines(keepends=True)
 drop = {
-    "                ok, detail = verify_signature_policy(path, expected_cert)\n",
-    '                report.add(ok, "signature scheme policy is the pinned one", detail)\n',
+    "ok, detail = verify_signature_policy(path, expected_cert)",
+    'report.add(ok, "signature scheme policy is the pinned one", detail)',
 }
-kept = [line for line in lines if line not in drop]
+kept = [line for line in lines if line.strip() not in drop]
 if len(kept) != len(lines) - 2:
     raise SystemExit("could not remove the policy check")
 open(path, "w").write("".join(kept))
