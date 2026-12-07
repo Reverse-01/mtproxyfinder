@@ -1,0 +1,79 @@
+name: reproducible-tools
+
+# Keeps the reproducibility claim from rotting: the rebuild tool must refuse a
+# toolchain that is not the pinned one, the pin table must still describe the
+# committed Gradle/AGP/Kotlin/compileSdk, and the self-tests must be able to fail.
+on:
+  push:
+    branches: [main]
+    paths:
+      - "tools/**"
+      - "gradle/wrapper/**"
+      - "build.gradle.kts"
+      - "app/build.gradle.kts"
+      - "docs/reproducible-builds.md"
+      - ".github/workflows/reproducible-tools.yml"
+  pull_request:
+    paths:
+      - "tools/**"
+      - "gradle/wrapper/**"
+      - "build.gradle.kts"
+      - "app/build.gradle.kts"
+      - "docs/reproducible-builds.md"
+      - ".github/workflows/reproducible-tools.yml"
+  workflow_dispatch:
+  schedule:
+    # Weekly, so a silent rot in the pin table or the tests is caught even
+    # without a push.
+    - cron: "17 4 * * 1"
+
+permissions:
+  contents: read
+
+jobs:
+  pins-and-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: JDK 17 (any 17.x; the tool reports the exact build)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Pin table still describes the committed build files
+        run: |
+          set -euo pipefail
+          tools/rebuild-compare.sh --print-pins > /tmp/env-pins.txt
+          cat /tmp/env-pins.txt
+          fail=0
+          for key in gradle agp kotlin compile_sdk; do
+            want=$(sed -n "s/^$key=//p" tools/reproducible-pins.txt)
+            got=$(sed -n "s/^$key=//p" /tmp/env-pins.txt)
+            if [ -z "$want" ]; then
+              echo "FAIL  $key is missing from tools/reproducible-pins.txt"; fail=1
+            elif [ "$want" != "$got" ]; then
+              echo "FAIL  $key pinned=$want committed=$got"; fail=1
+            else
+              echo "PASS  $key=$want matches the committed build files"
+            fi
+          done
+          exit $fail
+
+      - name: Rebuild-and-compare self-test
+        run: bash tools/test-rebuild-compare.sh
+
+      - name: Mutation proof - a byte difference must fail the comparison
+        run: bash tools/test-rebuild-compare-mutation.sh
+
+      - name: Pin drift self-test
+        run: bash tools/test-rebuild-compare-drift.sh
+
+      - name: Mutation proof - a missing drift check must fail the drift test
+        run: bash tools/test-rebuild-compare-drift-mutation.sh
+
+      - name: Queue selection self-test
+        run: bash tools/test-queue-selection.sh
