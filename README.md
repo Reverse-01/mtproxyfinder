@@ -37,8 +37,17 @@ tools/rebuild-compare.sh --tag v3.7
 Two AGP defaults had to be turned off for that: the encrypted Play dependency-metadata block in
 the APK Signing Block (`dependenciesInfo.includeInApk = false`) and
 `META-INF/version-control-info.textproto`, which records the checkout path and revision
-(`release { vcsInfo.include = false }`). Pinned inputs, the exact commands and the limits of the
-guarantee (different JDK/Gradle/AGP/build-tools or signing key produce different bytes) are in
+(`release { vcsInfo.include = false }`).
+
+The toolchain is pinned in `tools/reproducible-pins.txt` and the rebuild tool enforces it: a
+run on another JDK, Gradle, AGP, Kotlin plugin or build-tools stops with `PIN_MISMATCH` and exit
+3 before building, instead of reporting a byte mismatch for an artefact that was never comparable.
+The pin check, its drift self-test, the tests that prove those tests can fail, and the check that
+the pin table still matches the committed wrapper and build files all run in the
+`reproducible-tools` workflow (`.github/workflows/reproducible-tools.yml`). Pinned inputs, the exact
+commands, the verified environments (three independent rebuilds of v3.7 that match the published
+asset, one of them on a second JDK vendor) and the limits of the guarantee (different toolchain
+versions or signing key produce different bytes) are in
 [`docs/reproducible-builds.md`](docs/reproducible-builds.md).
 
 ## How the updater uses it

@@ -56,39 +56,41 @@ run() { # run <label> <expected-status> <args...>
 }
 
 SHA=$(sha256sum "$TMP/fixture.apk" | cut -d' ' -f1)
+PINS="$TMP/pins.txt"
+bash "$TOOL" --source-dir "$SRC" --print-pins > "$PINS"
 
 run "a rebuild that matches the published asset passes" 0 \
-    --tag v9.9 --source-dir "$SRC" --asset-file "$TMP/fixture.apk" \
+    --tag v9.9 --source-dir "$SRC" --asset-file "$TMP/fixture.apk" --pins "$PINS" \
     --build-script "$SRC/build-ok.sh"
 
 run "a rebuild that matches the expected sha256 passes" 0 \
-    --tag v9.9 --source-dir "$SRC" --asset-file "$TMP/fixture.apk" \
+    --tag v9.9 --source-dir "$SRC" --asset-file "$TMP/fixture.apk" --pins "$PINS" \
     --build-script "$SRC/build-ok.sh" --expect-sha "$SHA"
 
 run "a rebuilt APK that differs by one byte fails" 1 \
-    --tag v9.9 --source-dir "$SRC" --asset-file "$TMP/fixture.apk" \
+    --tag v9.9 --source-dir "$SRC" --asset-file "$TMP/fixture.apk" --pins "$PINS" \
     --build-script "$SRC/build-altered.sh"
 
 run "a rebuilt APK with another sha256 than expected fails" 1 \
-    --tag v9.9 --source-dir "$SRC" --asset-file "$TMP/fixture.apk" \
+    --tag v9.9 --source-dir "$SRC" --asset-file "$TMP/fixture.apk" --pins "$PINS" \
     --build-script "$SRC/build-ok.sh" --expect-sha "$(printf '0%.0s' {1..64})"
 
 run "a build that fails stops the comparison" 1 \
-    --tag v9.9 --source-dir "$SRC" --asset-file "$TMP/fixture.apk" \
+    --tag v9.9 --source-dir "$SRC" --asset-file "$TMP/fixture.apk" --pins "$PINS" \
     --build-script "$SRC/build-fails.sh"
 
 run "a missing asset file fails" 1 \
-    --tag v9.9 --source-dir "$SRC" --asset-file "$TMP/missing.apk" \
+    --tag v9.9 --source-dir "$SRC" --asset-file "$TMP/missing.apk" --pins "$PINS" \
     --build-script "$SRC/build-ok.sh"
 
 run "a missing --tag is a usage error" 2 \
-    --source-dir "$SRC" --asset-file "$TMP/fixture.apk"
+    --source-dir "$SRC" --asset-file "$TMP/fixture.apk" --pins "$PINS"
 
 if grep -q '^REBUILD_COMPARE_OK tag=v9.9' "$TMP/out.txt"; then
     :
 fi
 # The successful case must actually print the digest it proved.
-bash "$TOOL" --tag v9.9 --source-dir "$SRC" --asset-file "$TMP/fixture.apk" \
+bash "$TOOL" --tag v9.9 --source-dir "$SRC" --asset-file "$TMP/fixture.apk" --pins "$PINS" \
     --build-script "$SRC/build-ok.sh" > "$TMP/ok.txt" 2>&1
 if grep -q "^rebuilt_sha256=$SHA" "$TMP/ok.txt" \
     && grep -q '^PASS  rebuilt bytes are the published bytes' "$TMP/ok.txt" \

@@ -1,0 +1,14 @@
+# Inputs that decide the bytes of the released APK.
+#
+# tools/rebuild-compare.sh refuses to build (exit 3, PIN_MISMATCH) unless every
+# value below matches this environment. Update this file only together with a
+# release whose asset was built here: it is a promise about one artefact, not a
+# minimum version. See docs/reproducible-builds.md.
+jdk=17.0.21.1
+gradle=8.7
+agp=8.5.2
+kotlin=1.9.24
+compile_sdk=34
+build_tools=35.0.0
+# sha256 of the DER signing certificate in the APK's v2 block
+signer=262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c
