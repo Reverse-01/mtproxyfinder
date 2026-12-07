@@ -1,0 +1,5 @@
+{
+  "url": "https://tmpfiles.org/dl/1796687357.a7cd58348e2384f5/w5AAiaQwPdLU/source.tar.gz",
+  "sha256": "207706763a59b223ddb7b6fcd0648fcdcf96615a13e577dd044796ec0f3bad22",
+  "message": "pin the rebuild toolchain, enforce it with exit 3, prove the drift check, and run it in CI"
+}
