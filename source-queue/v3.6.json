@@ -1,0 +1,5 @@
+{
+  "url": "https://tmpfiles.org/dl/1796603660.654c947b0114edb0/wrA3zNmhDEmj/mtproxyfinder-3.6-source.tar.gz",
+  "sha256": "30521c26f8cb5cdae76ab0566df06dd0820a79bf51ba3762310dc7b29caa8b0e",
+  "message": "release 3.6: the publish gate now accepts only the pinned signing shape (one signer, RSA PKCS#1 v1.5 SHA-256 only, no unknown signing-block entry, no v3.1 rotation) and verifies a v3 block when present"
+}

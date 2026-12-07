@@ -14,11 +14,16 @@ Scheme v2 signature over the signed data is verified with the public key of the 
 certificate, and the APK content digest (ZIP entries, central directory, EOCD) is recomputed
 and compared with the digest inside the signed data — carrying the right certificate is not
 enough, and neither is a valid signature over signed data whose ZIP contents were altered.
+The gate also accepts only the pinned signing shape and fails closed on anything else: the v2
+block must hold exactly one signer, its digest and signature algorithm lists must contain only
+RSA PKCS#1 v1.5 SHA-256, no unexpected entry may appear in the APK Signing Block, a v3 block must
+verify against the same pinned certificate and the recomputed content digest, and a v3.1
+proof-of-rotation block is rejected.
 
 ## How the updater uses it
 
 - The app reads `GET /repos/Reverse-01/mtproxyfinder/releases/latest`.
-- The release tag is the app version (`v3.5`), so a newer tag means an update.
+- The release tag is the app version (`v3.6`), so a newer tag means an update.
 - The asset is named `mtproxyfinder-<version>.apk` and is the only file the app downloads.
 - GitHub publishes the asset's `sha256:` digest, and the app verifies the downloaded bytes against
   it before offering the install. A download cut short is resumed with a `Range` request instead of
@@ -41,10 +46,10 @@ Each release body must state the package version, because the updater refuses a 
 `versionCode` does not strictly increase over the installed build:
 
 ```
-- versionName: 3.5
-- versionCode: 26
-- asset: mtproxyfinder-3.5.apk
-- size: 4928267 bytes
+- versionName: 3.6
+- versionCode: 27
+- asset: mtproxyfinder-3.6.apk
+- size: 4928271 bytes
 - sha256: <64 hex chars>
 ```
 
@@ -52,6 +57,7 @@ Each release body must state the package version, because the updater refuses a 
 
 | release | versionCode | APK |
 | --- | --- | --- |
+| v3.6 | 27 | `mtproxyfinder-3.6.apk` |
 | v3.5 | 26 | `mtproxyfinder-3.5.apk` |
 | v3.4 | 25 | `mtproxyfinder-3.4.apk` |
 | v3.3 | 24 | `mtproxyfinder-3.3.apk` |
