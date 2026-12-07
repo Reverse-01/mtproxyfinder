@@ -17,8 +17,8 @@ android {
         applicationId = "app.mtproxyfinder"
         minSdk = 24
         targetSdk = 34
-        versionCode = 27
-        versionName = "3.6"
+        versionCode = 28
+        versionName = "3.7"
         buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
     }
 
@@ -43,6 +43,12 @@ android {
         release {
             isMinifyEnabled = false
             signingConfig = signingConfigs.getByName("channel")
+            // AGP 8.3+ writes META-INF/version-control-info.textproto with the git
+            // revision and the absolute checkout path, so a build from a git working
+            // copy, a `git archive` export and another directory produce different
+            // APKs from one commit. Emptying it is what lets a third party rebuild
+            // the published bytes; the release tag already pins the revision.
+            vcsInfo.include = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
     }
@@ -59,6 +65,16 @@ android {
     buildFeatures {
         viewBinding = true
         buildConfig = true
+    }
+
+    // AGP writes a dependency-metadata block (id 0x504b4453) into the APK Signing
+    // Block, encrypted with a key Google Play supplies, so two builds of identical
+    // inputs still differ there. This channel is served from GitHub releases, not
+    // Play, so the block buys nothing and its absence makes the signed APK
+    // byte-for-byte reproducible. The bundle keeps it for a future Play upload.
+    dependenciesInfo {
+        includeInApk = false
+        includeInBundle = true
     }
 
     testOptions {

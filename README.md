@@ -20,10 +20,31 @@ RSA PKCS#1 v1.5 SHA-256, no unexpected entry may appear in the APK Signing Block
 verify against the same pinned certificate and the recomputed content digest, and a v3.1
 proof-of-rotation block is rejected.
 
+## Reproducible builds
+
+The APK is reproducible from the source at its tag: two clean builds of one commit produce the
+same bytes, and `tools/rebuild-compare.sh` rebuilds a tag and compares it with the published
+asset, exiting non-zero on any difference.
+
+```sh
+git clone https://github.com/Reverse-01/mtproxyfinder
+cd mtproxyfinder && git checkout v3.7
+export JAVA_HOME=/path/to/jdk-17.0.21.1+2
+export ANDROID_HOME=/path/to/android-sdk          # build-tools 35.0.0
+tools/rebuild-compare.sh --tag v3.7
+```
+
+Two AGP defaults had to be turned off for that: the encrypted Play dependency-metadata block in
+the APK Signing Block (`dependenciesInfo.includeInApk = false`) and
+`META-INF/version-control-info.textproto`, which records the checkout path and revision
+(`release { vcsInfo.include = false }`). Pinned inputs, the exact commands and the limits of the
+guarantee (different JDK/Gradle/AGP/build-tools or signing key produce different bytes) are in
+[`docs/reproducible-builds.md`](docs/reproducible-builds.md).
+
 ## How the updater uses it
 
 - The app reads `GET /repos/Reverse-01/mtproxyfinder/releases/latest`.
-- The release tag is the app version (`v3.6`), so a newer tag means an update.
+- The release tag is the app version (`v3.7`), so a newer tag means an update.
 - The asset is named `mtproxyfinder-<version>.apk` and is the only file the app downloads.
 - GitHub publishes the asset's `sha256:` digest, and the app verifies the downloaded bytes against
   it before offering the install. A download cut short is resumed with a `Range` request instead of
@@ -46,10 +67,10 @@ Each release body must state the package version, because the updater refuses a 
 `versionCode` does not strictly increase over the installed build:
 
 ```
-- versionName: 3.6
-- versionCode: 27
-- asset: mtproxyfinder-3.6.apk
-- size: 4928271 bytes
+- versionName: 3.7
+- versionCode: 28
+- asset: mtproxyfinder-3.7.apk
+- size: 4923970 bytes
 - sha256: <64 hex chars>
 ```
 
@@ -57,6 +78,7 @@ Each release body must state the package version, because the updater refuses a 
 
 | release | versionCode | APK |
 | --- | --- | --- |
+| v3.7 | 28 | `mtproxyfinder-3.7.apk` |
 | v3.6 | 27 | `mtproxyfinder-3.6.apk` |
 | v3.5 | 26 | `mtproxyfinder-3.5.apk` |
 | v3.4 | 25 | `mtproxyfinder-3.4.apk` |
