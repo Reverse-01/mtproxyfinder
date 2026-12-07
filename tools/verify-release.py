@@ -385,6 +385,206 @@ def verify_v2_content_digest(path):
     return True, "ZIP entries, central directory and EOCD match the signed digest"
 
 
+V3_BLOCK_ID = 0xF05368C0
+V3_1_BLOCK_ID = 0x1B93AD61
+PADDING_BLOCK_ID = 0x42726577
+# AGP writes a build-metadata entry ("SDKP") next to the signature blocks; it
+# carries no signature material and every channel APK has it.
+BUILD_METADATA_BLOCK_ID = 0x504B4453
+PROOF_OF_ROTATION_ATTR = 0x3BA06F8C
+ALGORITHM_NAMES = {
+    0x0101: "RSA-PSS SHA-256",
+    0x0102: "RSA-PSS SHA-512",
+    0x0103: "RSA PKCS#1 v1.5 SHA-256",
+    0x0104: "RSA PKCS#1 v1.5 SHA-512",
+    0x0201: "ECDSA SHA-256",
+    0x0202: "ECDSA SHA-512",
+    0x0301: "DSA SHA-256",
+}
+
+
+def algorithm_name(identifier):
+    return ALGORITHM_NAMES.get(identifier, f"unknown algorithm 0x{identifier:04x}")
+
+
+def _signing_block_pairs(data):
+    """[(pair id, value)] of the signing block, or None if it is malformed."""
+    start = _signing_block_start(data)
+    if start is None:
+        return None
+    magic = data.rfind(APK_SIG_BLOCK_MAGIC)
+    limit = magic - 8
+    pairs = []
+    pos = start + 8
+    while pos + 12 <= limit:
+        length = int.from_bytes(data[pos:pos + 8], "little")
+        if length < 4:
+            return None
+        pair_id = int.from_bytes(data[pos + 8:pos + 12], "little")
+        value_start = pos + 12
+        value_end = pos + 8 + length
+        if value_end > limit:
+            return None
+        pairs.append((pair_id, data[value_start:value_end]))
+        pos = value_end
+    if pos != limit:
+        return None
+    return pairs
+
+
+def _records(blob):
+    records = []
+    pos = 0
+    while pos < len(blob):
+        record, pos = _take(blob, pos)
+        records.append(record)
+    return records
+
+
+def _algorithm_list(blob):
+    return [int.from_bytes(record[0:4], "little") for record in _records(blob)]
+
+
+def _pinned_certificate(certificates_blob, expected_cert):
+    certificates = _records(certificates_blob)
+    for certificate in certificates:
+        if hashlib.sha256(certificate).hexdigest() == expected_cert:
+            return certificate
+    return None
+
+
+def _verify_rsa_signature(signed_data, signatures, certificate, label):
+    """Verify the RSA PKCS#1 v1.5 SHA-256 signature over signed-data."""
+    keys = rsa_public_key(certificate)
+    if keys is None:
+        return False, f"the pinned certificate in the {label} block does not carry an RSA public key"
+    n, e = keys
+    size = (n.bit_length() + 7) // 8
+    checked = 0
+    for record in _records(signatures):
+        algorithm = int.from_bytes(record[0:4], "little")
+        if algorithm != ALG_RSA_PKCS1_SHA256:
+            continue
+        checked += 1
+        signature, _ = _take(record, 4)
+        message = pow(int.from_bytes(signature, "big"), e, n).to_bytes(size, "big")
+        digest = hashlib.sha256(signed_data).digest()
+        padding = size - 3 - len(SHA256_DIGEST_INFO) - len(digest)
+        expected = b"\x00\x01" + b"\xff" * padding + b"\x00" + SHA256_DIGEST_INFO + digest
+        if padding < 8 or message != expected:
+            return False, f"the {label} signed data does not match its signature"
+    if checked == 0:
+        return False, f"no RSA PKCS#1 v1.5 SHA-256 signature in the {label} block"
+    return True, f"the {label} signed data verifies with the pinned certificate"
+
+
+def _check_single_signer(value, label):
+    """Parse the single signer of a v2/v3 block; returns (signer, error)."""
+    try:
+        signers, _ = _take(value, 0)
+        records = _records(signers)
+    except (IndexError, ValueError):
+        return None, f"the {label} signer list could not be parsed"
+    if not records:
+        return None, f"the {label} block has no signer"
+    if len(records) != 1:
+        return None, f"the {label} block has {len(records)} signers; the channel policy allows exactly one"
+    return records[0], None
+
+
+def verify_signature_policy(path, expected_cert):
+    """Fail closed unless the APK uses exactly the pinned, known signing shape.
+
+    The 3.5 verifier compared only the RSA PKCS#1 v1.5 SHA-256 signature it knew
+    about and silently skipped everything else: another algorithm in the list, a
+    second signer, an unexpected signing-block entry, a v3 block it did not read
+    or a v3.1 key-rotation block all went unexamined. This function turns the
+    accepted shape into an explicit allowlist and verifies the v3 block when one
+    is present instead of ignoring it.
+    """
+    with open(path, "rb") as handle:
+        data = handle.read()
+    pairs = _signing_block_pairs(data)
+    if pairs is None:
+        return False, "the APK Signing Block is missing or malformed"
+
+    known = {V2_BLOCK_ID, V3_BLOCK_ID, PADDING_BLOCK_ID, BUILD_METADATA_BLOCK_ID}
+    unknown = [pair_id for pair_id, _ in pairs if pair_id not in known and pair_id != V3_1_BLOCK_ID]
+    if unknown:
+        names = ", ".join(f"0x{pair_id:08x}" for pair_id in unknown)
+        return False, f"the APK Signing Block carries unexpected entries ({names}); the channel policy allows only v2, v3, padding and the AGP build-metadata entry"
+    if any(pair_id == V3_1_BLOCK_ID for pair_id, _ in pairs):
+        return False, "the APK carries a v3.1 block (proof-of-rotation); key rotation is outside the channel policy"
+
+    blocks = {pair_id: value for pair_id, value in pairs}
+    if V2_BLOCK_ID not in blocks:
+        return False, "no APK Signature Scheme v2 block; the channel policy requires one"
+
+    v2_signer, error = _check_single_signer(blocks[V2_BLOCK_ID], "v2")
+    if error:
+        return False, error
+    try:
+        v2_signed, pos = _take(v2_signer, 0)
+        v2_signatures, _ = _take(v2_signer, pos)
+        digests_blob, p = _take(v2_signed, 0)
+        certificates_blob, p = _take(v2_signed, p)
+    except (IndexError, ValueError):
+        return False, "the v2 signer could not be parsed"
+
+    digest_algorithms = _algorithm_list(digests_blob)
+    signature_algorithms = _algorithm_list(v2_signatures)
+    if digest_algorithms != [ALG_RSA_PKCS1_SHA256]:
+        listed = ", ".join(algorithm_name(a) for a in digest_algorithms) or "none"
+        return False, f"v2 digests cover {listed}; the channel policy allows only {algorithm_name(ALG_RSA_PKCS1_SHA256)}"
+    if signature_algorithms != [ALG_RSA_PKCS1_SHA256]:
+        listed = ", ".join(algorithm_name(a) for a in signature_algorithms) or "none"
+        return False, f"v2 signatures use {listed}; the channel policy allows only {algorithm_name(ALG_RSA_PKCS1_SHA256)}"
+
+    certificate = _pinned_certificate(certificates_blob, expected_cert)
+    if certificate is None:
+        return False, "the pinned certificate is not the v2 signer's certificate"
+    ok, detail = _verify_rsa_signature(v2_signed, v2_signatures, certificate, "v2")
+    if not ok:
+        return False, detail
+
+    if V3_BLOCK_ID in blocks:
+        v3_signer, error = _check_single_signer(blocks[V3_BLOCK_ID], "v3")
+        if error:
+            return False, error
+        try:
+            v3_signed, pos = _take(v3_signer, 0)
+            v3_signatures, pos = _take(v3_signer, pos)
+            v3_digests, p = _take(v3_signed, 0)
+            v3_certificates, p = _take(v3_signed, p)
+            p += 8  # minSdkVersion, maxSdkVersion
+            v3_attributes, p = _take(v3_signed, p)
+        except (IndexError, ValueError):
+            return False, "the v3 signer could not be parsed"
+        v3_digest_algorithms = _algorithm_list(v3_digests)
+        v3_signature_algorithms = _algorithm_list(v3_signatures)
+        if v3_digest_algorithms != [ALG_RSA_PKCS1_SHA256] or v3_signature_algorithms != [ALG_RSA_PKCS1_SHA256]:
+            listed = ", ".join(algorithm_name(a) for a in v3_digest_algorithms + v3_signature_algorithms)
+            return False, f"v3 uses {listed}; the channel policy allows only {algorithm_name(ALG_RSA_PKCS1_SHA256)}"
+        try:
+            attribute_ids = [int.from_bytes(record[0:4], "little") for record in _records(v3_attributes)]
+        except (IndexError, ValueError):
+            return False, "the v3 additional attributes could not be parsed"
+        if PROOF_OF_ROTATION_ATTR in attribute_ids:
+            return False, "the v3 block carries a proof-of-rotation attribute; key rotation is outside the channel policy"
+        v3_certificate = _pinned_certificate(v3_certificates, expected_cert)
+        if v3_certificate is None:
+            return False, "the v3 signer does not use the pinned certificate"
+        ok, detail = _verify_rsa_signature(v3_signed, v3_signatures, v3_certificate, "v3")
+        if not ok:
+            return False, detail
+        declared, _ = _take(_records(v3_digests)[0], 4)
+        actual = apk_content_digest(path)
+        if actual is None or actual != declared.hex():
+            return False, "the v3 content digest does not match the APK contents"
+
+    return True, f"only the pinned v2 block ({algorithm_name(ALG_RSA_PKCS1_SHA256)}){', plus a verified v3 block' if V3_BLOCK_ID in blocks else ''} and no rotation"
+
+
 def verify_v2_signature(path, expected_cert):
     """Verify the APK Signature Scheme v2 block without apksigner.
 
@@ -550,6 +750,8 @@ def main():
                 # so an asset with altered entries cannot pass on the signature alone.
                 ok, detail = verify_v2_content_digest(path)
                 report.add(ok, "APK contents match the signed digest", detail)
+                ok, detail = verify_signature_policy(path, expected_cert)
+                report.add(ok, "signature scheme policy is the pinned one", detail)
         else:
             report.skip("APK signer is the pinned certificate", "--signer not given")
 
