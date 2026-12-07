@@ -12,6 +12,7 @@ on:
       - "build.gradle.kts"
       - "app/build.gradle.kts"
       - "docs/reproducible-builds.md"
+      - "README.md"
       - ".github/workflows/reproducible-tools.yml"
   pull_request:
     paths:
@@ -20,6 +21,7 @@ on:
       - "build.gradle.kts"
       - "app/build.gradle.kts"
       - "docs/reproducible-builds.md"
+      - "README.md"
       - ".github/workflows/reproducible-tools.yml"
   workflow_dispatch:
   schedule:
@@ -29,6 +31,12 @@ on:
 
 permissions:
   contents: read
+
+# One run per revision: a second push must not race the first into the same
+# scratch files, and the older run is the one that would lie.
+concurrency:
+  group: reproducible-tools-${{ github.ref }}
+  cancel-in-progress: true
 
 jobs:
   pins-and-tests:
