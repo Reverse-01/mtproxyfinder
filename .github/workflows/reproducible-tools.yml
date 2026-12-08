@@ -3,7 +3,8 @@ name: reproducible-tools
 # Keeps the reproducibility claim from rotting: the rebuild tool must refuse a
 # toolchain that is not the pinned one, the pin table must still describe the
 # committed Gradle/AGP/Kotlin/compileSdk, the self-tests must be able to fail,
-# and a clean runner must rebuild the published v3.7 APK byte for byte.
+# a clean runner must rebuild the published v3.7 APK byte for byte, and Android
+# itself must install that APK over the previous release.
 on:
   push:
     branches: [main]
@@ -250,3 +251,76 @@ jobs:
           else
             echo "no populated Gradle home to keep"
           fi
+
+  # The published bytes matter only if Android itself accepts them: this job
+  # installs v3.6 on a booted API 34 emulator, upgrades it to v3.7 with
+  # `adb install -r`, launches the app, and checks the same things a user would
+  # see -- versionCode, signer, no crash -- plus two negative cases.
+  device-upgrade:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    needs: pins-and-tests
+    permissions:
+      # Write is used for one thing only: committing the proof file below.
+      contents: write
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Hardware acceleration for the emulator (fail loudly, not silently)
+        run: |
+          set -euo pipefail
+          ls -l /dev/kvm
+          test -r /dev/kvm && test -w /dev/kvm
+          echo "kvm=ok"
+
+      - name: JDK 17 (keytool for the wrong-key negative case)
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Build-tools with apksigner and zipalign
+        run: |
+          set -euo pipefail
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$ANDROID_SDK_ROOT" \
+            "build-tools;35.0.0" > /dev/null
+          bt=$(ls -d "$ANDROID_SDK_ROOT"/build-tools/*/ | sort -V | tail -1)
+          echo "build_tools=$bt"
+          test -x "$bt/apksigner"
+          test -x "$bt/zipalign"
+
+      - name: Install v3.6, upgrade to v3.7 and launch it on an API 34 emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          force-avd-creation: true
+          disable-animations: true
+          emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
+          script: bash tools/device-upgrade-test.sh
+
+      - name: Record the proof under artifacts/scan-evidence
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          file="artifacts/scan-evidence/device-upgrade-run-${GITHUB_RUN_ID}.log"
+          if [ -f "$file" ]; then
+            bash tools/ci-commit-evidence.sh "$file" \
+              "ci: record the v3.7 device install/upgrade proof for run ${GITHUB_RUN_ID}"
+          else
+            echo "no device proof was written"
+          fi
+
+      - name: Publish the proof in the job summary
+        if: always()
+        run: |
+          {
+            echo "### v3.7 device install and upgrade"
+            echo '```'
+            cat "artifacts/scan-evidence/device-upgrade-run-${GITHUB_RUN_ID}.log" 2>/dev/null \
+              || echo "(no device proof)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
