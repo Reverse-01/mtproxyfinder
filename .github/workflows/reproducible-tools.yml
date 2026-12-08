@@ -181,7 +181,9 @@ jobs:
           # The wrapper downloads gradle-8.7-bin.zip into this home; the zip it
           # actually uses is checked against the pinned digest before the build.
           GRADLE_USER_HOME="$WORK/gradle-home" ./gradlew --version
-          zip=$(find "$WORK/gradle-home/wrapper/dists" -name 'gradle-8.7-bin.zip' | head -1)
+          # -print -quit rather than `| head -1`: with pipefail a SIGPIPE from
+          # head would fail the step instead of the check.
+          zip=$(find "$WORK/gradle-home/wrapper/dists" -name 'gradle-8.7-bin.zip' -print -quit)
           test -n "$zip"
           echo "$GRADLE_ZIP_SHA256  $zip" | sha256sum -c -
           echo "REBUILD_WORKDIR=$WORK" >> "$GITHUB_ENV"
@@ -212,7 +214,9 @@ jobs:
         if: always()
         run: |
           set -euo pipefail
-          if [ -d "$REBUILD_WORKDIR/gradle-home" ] && [ -n "${GRADLE_HOME_CACHE:-}" ]; then
+          if [ -n "${REBUILD_WORKDIR:-}" ] && [ -d "$REBUILD_WORKDIR/gradle-home" ] && [ -n "${GRADLE_HOME_CACHE:-}" ]; then
             mkdir -p "$GRADLE_HOME_CACHE"
             cp -a "$REBUILD_WORKDIR/gradle-home/." "$GRADLE_HOME_CACHE/"
+          else
+            echo "no populated Gradle home to keep"
           fi
