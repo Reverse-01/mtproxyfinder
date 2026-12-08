@@ -40,6 +40,7 @@ REPO="${REPO:-Reverse-01/mtproxyfinder}"
 TAG=""
 ASSET=""
 REF="HEAD"
+REF_GIVEN=0
 SOURCE_DIR=""
 ASSET_FILE=""
 EXPECT_SHA=""
@@ -74,7 +75,7 @@ while [ $# -gt 0 ]; do
         --repo) REPO="${2:-}"; shift 2 ;;
         --tag) TAG="${2:-}"; shift 2 ;;
         --asset) ASSET="${2:-}"; shift 2 ;;
-        --ref) REF="${2:-}"; shift 2 ;;
+        --ref) REF="${2:-}"; REF_GIVEN=1; shift 2 ;;
         --source-dir) SOURCE_DIR="${2:-}"; shift 2 ;;
         --asset-file) ASSET_FILE="${2:-}"; shift 2 ;;
         --expect-sha) EXPECT_SHA="${2:-}"; shift 2 ;;
@@ -88,6 +89,13 @@ while [ $# -gt 0 ]; do
         *) say "unknown argument: $1"; usage ;;
     esac
 done
+
+# --tag names the release to compare against and, unless --ref says otherwise,
+# the revision to export: building HEAD while the asset comes from a tag would
+# compare two different things and still call it a rebuild of the tag.
+if [ -n "$TAG" ] && [ "$REF_GIVEN" -eq 0 ]; then
+    REF="$TAG"
+fi
 
 if [ -z "$TAG" ] && [ "$PRINT_PINS" -eq 0 ]; then
     say "REBUILD_COMPARE_FAILED=--tag is required"

@@ -24,6 +24,10 @@ and compares the two files with `cmp`. It exits 0 only when the pins match and
 the bytes are equal, and prints `REBUILD_COMPARE_OK sha256=…`; any mismatch
 prints `FAIL` and a non-zero status.
 
+`--tag v3.7` selects both the release whose asset is compared and, unless
+`--ref` is given, the revision that is exported — so the rebuild is of the tag,
+not of whatever `HEAD` happens to be. `--ref REV` overrides the revision.
+
 Useful flags: `--ref REV` (another revision), `--source-dir DIR` (a tree instead
 of a git export), `--pins FILE` (another pin table), `--asset-file PATH` (an
 already downloaded asset), `--expect-sha SHA256` (offline check), `--print-pins`
@@ -125,7 +129,7 @@ inherited from a developer machine:
 | Signing key | `tools/channel-debug.keystore.b64` (committed base64 of the channel keystore) | `tools/restore-channel-keystore.sh` writes it to `~/.android/debug.keystore` and checks both the file digest and the certificate sha256 against the pins |
 | Gradle dependencies | `actions/cache` on the rebuild's isolated `GRADLE_USER_HOME` | the compile still runs with `--no-build-cache`, so only downloaded artifacts are cached, never compiled outputs |
 
-The job runs the same `tools/rebuild-compare.sh --tag v3.7 --pins tools/reproducible-pins.txt`
+The job runs the same `tools/rebuild-compare.sh --tag v3.7 --ref v3.7 --pins tools/reproducible-pins.txt`
 (plus `GRADLE_CMD`, so the verified distribution above is the one that builds)
 and fails on any pin mismatch exactly as it does locally; the pin check runs
 against the runner's real JDK, Gradle, AGP, Kotlin, compileSdk, build-tools and
