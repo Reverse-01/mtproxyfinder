@@ -1,5 +1,5 @@
 {
-  "url": "https://tmpfiles.org/dl/1796688840.08d49949a6a5e162/whAFifzi7EYD/source.tar.gz",
-  "sha256": "5be38c3da49c31088f2bd3528427155311647c42e68866334981f17ede80386e",
-  "message": "commit the channel keystore material and the restore step for CI rebuilds"
+  "url": "https://tmpfiles.org/dl/1796689721.894f704d440bf203/wnATiyzLFKK9/source.tar.gz",
+  "sha256": "e82c53c2d37d7bb6dffbba52fd035086abefbc4c516288b28958c493c7e42379",
+  "message": "let the rebuild tool run a checksum-verified Gradle distribution via GRADLE_CMD"
 }
