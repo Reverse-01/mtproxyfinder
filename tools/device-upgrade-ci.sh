@@ -10,8 +10,11 @@
 #     it runs with -no-window; ubuntu-26.04 does not ship them all;
 #   - sdkmanager sometimes leaves a truncated package behind, so packages are
 #     installed with retries and a cleaned cache;
-#   - the emulator must be started detached and waited for explicitly, with
-#     -accel on, so a missing KVM fails loudly instead of booting at 1% speed.
+#   - avdmanager decides on its own where an AVD lives (it wrote proof34.avd
+#     somewhere other than $HOME/.android/avd), so the AVD is created with an
+#     explicit -p path and the emulator is pointed at the same ANDROID_AVD_HOME;
+#   - the emulator is started detached and waited for explicitly, with -accel
+#     on, so a missing KVM fails loudly instead of booting at 1% speed.
 #
 # Usage: tools/device-upgrade-ci.sh
 # Exit status: the test's status; 1 for any setup failure.
@@ -27,6 +30,8 @@ RUN_ID=${GITHUB_RUN_ID:-local}
 EVIDENCE="$ROOT/artifacts/scan-evidence"
 BOOT_LOG="$EVIDENCE/device-boot-run-${RUN_ID}.log"
 AVD=proof34
+AVD_HOME="$HOME/.android/avd"
+PKG_LOG=/tmp/sdkmanager.log
 
 mkdir -p "$EVIDENCE"
 : > "$BOOT_LOG"
@@ -61,26 +66,29 @@ for lib in libpulse.so.0 libnss3.so libX11.so.6 libXcomposite.so.1 libXcursor.so
     fi
 done
 if [ "$need_apt" = 1 ]; then
-    sudo apt-get update -qq || true
+    sudo apt-get update -qq > /tmp/apt.log 2>&1 || true
     # libasound2 is libasound2t64 on 24.04+, so try both without failing the step.
     sudo apt-get install -y -qq --no-install-recommends \
         libpulse0 libnss3 libx11-6 libx11-xcb1 libxcb1 libxcomposite1 \
         libxcursor1 libxi6 libxtst6 libxrandr2 libxdamage1 libxfixes3 libgl1 \
-        libfontconfig1 libfreetype6 libdbus-1-3 >> "$BOOT_LOG" 2>&1 || true
-    sudo apt-get install -y -qq --no-install-recommends libasound2t64 >> "$BOOT_LOG" 2>&1 \
-        || sudo apt-get install -y -qq --no-install-recommends libasound2 >> "$BOOT_LOG" 2>&1 \
+        libfontconfig1 libfreetype6 libdbus-1-3 >> /tmp/apt.log 2>&1 || true
+    sudo apt-get install -y -qq --no-install-recommends libasound2t64 >> /tmp/apt.log 2>&1 \
+        || sudo apt-get install -y -qq --no-install-recommends libasound2 >> /tmp/apt.log 2>&1 \
         || true
+    log "apt_libs_installed=1"
 fi
 
 # --- 3. SDK packages, retried -------------------------------------------------
+# sdkmanager's progress bars are megabytes of carriage returns; they go to a file
+# and only the tail of a failed attempt reaches the evidence log.
 install_pkgs() {
     for attempt in 1 2 3; do
-        if "$SM" --sdk_root="$SDK" --install "$@" >> "$BOOT_LOG" 2>&1; then
+        if "$SM" --sdk_root="$SDK" --install "$@" > "$PKG_LOG" 2>&1; then
             log "sdkmanager_ok=$* attempt=$attempt"
             return 0
         fi
         log "sdkmanager_failed attempt=$attempt packages=$*"
-        tail -3 "$BOOT_LOG"
+        tail -5 "$PKG_LOG" | tee -a "$BOOT_LOG"
         rm -rf "$HOME/.android/cache" "$SDK/.temp" "$SDK/.downloadIntermediates"
         sleep 15
     done
@@ -97,14 +105,24 @@ log "--- accel-check"
 "$EMU" -accel-check 2>&1 | tee -a "$BOOT_LOG" || true
 
 # --- 4. AVD -------------------------------------------------------------------
-echo "no" | "$AVDM" create avd -n "$AVD" \
-    -k "system-images;android-34;google_apis;x86_64" -d pixel_6 --force >> "$BOOT_LOG" 2>&1 || {
-    log "FAIL  could not create the AVD"; tail -20 "$BOOT_LOG"; exit 1; }
-grep -E 'image.sysdir|hw.cpu.arch|hw.ramSize' "$HOME/.android/avd/$AVD.avd/config.ini" >> "$BOOT_LOG" 2>&1 || true
+mkdir -p "$AVD_HOME"
+rm -rf "$AVD_HOME/$AVD.avd" "$AVD_HOME/$AVD.ini"
+if ! echo "no" | ANDROID_AVD_HOME="$AVD_HOME" "$AVDM" create avd -n "$AVD" \
+        -k "system-images;android-34;google_apis;x86_64" -d pixel_6 \
+        -p "$AVD_HOME/$AVD.avd" --force > /tmp/avdmanager.log 2>&1; then
+    log "FAIL  could not create the AVD"
+    tail -20 /tmp/avdmanager.log | tee -a "$BOOT_LOG"
+    exit 1
+fi
+log "avd_created=$AVD_HOME/$AVD.avd"
+[ -f "$AVD_HOME/$AVD.avd/config.ini" ] || { log "FAIL  no config.ini at $AVD_HOME/$AVD.avd"; exit 1; }
+grep -E 'image.sysdir|hw.cpu.arch|hw.ramSize' "$AVD_HOME/$AVD.avd/config.ini" | tee -a "$BOOT_LOG" || true
+ANDROID_AVD_HOME="$AVD_HOME" "$EMU" -list-avds | tee -a "$BOOT_LOG" || true
 
 # --- 5. Boot ------------------------------------------------------------------
 : > /tmp/emulator.log
-nohup "$EMU" -avd "$AVD" -no-window -no-audio -no-snapshot -no-boot-anim \
+ANDROID_AVD_HOME="$AVD_HOME" nohup "$EMU" -avd "$AVD" \
+    -no-window -no-audio -no-snapshot -no-boot-anim \
     -gpu swiftshader_indirect -accel on -memory 3072 -cores 2 \
     > /tmp/emulator.log 2>&1 &
 emu_pid=$!
@@ -125,7 +143,7 @@ done
 "$ADB" devices | tee -a "$BOOT_LOG"
 if [ "$booted" != 1 ]; then
     log "FAIL  the emulator never finished booting"
-    tail -60 /tmp/emulator.log | tee -a "$BOOT_LOG"
+    tail -40 /tmp/emulator.log | tee -a "$BOOT_LOG"
     exit 1
 fi
 log "device_sdk=$("$ADB" shell getprop ro.build.version.sdk | tr -d '\r')"
