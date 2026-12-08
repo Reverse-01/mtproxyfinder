@@ -120,17 +120,19 @@ inherited from a developer machine:
 | Input | Where it comes from | How it is pinned |
 | --- | --- | --- |
 | JDK | Adoptium release `jdk-17.0.21.1+2`, `OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz` | `sha256 0b0ac5ea…f7b4` checked with `sha256sum -c` before use. Its `bin/java`, `bin/javac` and `lib/modules` are byte-identical to the JDK that built the published APK |
-| Gradle 8.7 | the wrapper in the tag downloads `gradle-8.7-bin.zip` | the downloaded zip is checked against `sha256 544c35d6…961d` before the build |
+| Gradle 8.7 | the job downloads `gradle-8.7-bin.zip` itself and runs that distribution through `GRADLE_CMD` | the zip is checked against `sha256 544c35d6…961d` before it is unpacked; the tool prints `build=<that gradle> :app:assembleRelease`, so the run shows which Gradle was used |
 | Android SDK | `sdkmanager` into an empty directory | only `platforms;android-34`, `build-tools;35.0.0`, `platform-tools` are installed, so the tool's build-tools discovery cannot pick another version off a newer runner image |
 | Signing key | `tools/channel-debug.keystore.b64` (committed base64 of the channel keystore) | `tools/restore-channel-keystore.sh` writes it to `~/.android/debug.keystore` and checks both the file digest and the certificate sha256 against the pins |
 | Gradle dependencies | `actions/cache` on the rebuild's isolated `GRADLE_USER_HOME` | the compile still runs with `--no-build-cache`, so only downloaded artifacts are cached, never compiled outputs |
 
 The job runs the same `tools/rebuild-compare.sh --tag v3.7 --pins tools/reproducible-pins.txt`
+(plus `GRADLE_CMD`, so the verified distribution above is the one that builds)
 and fails on any pin mismatch exactly as it does locally; the pin check runs
 against the runner's real JDK, Gradle, AGP, Kotlin, compileSdk, build-tools and
-the rebuilt APK's certificate. Gradle 8.7 is already extracted and the module
-cache warm on a cache hit, so the job does not depend on a fresh download of
-every dependency on every run; on a cache miss it downloads them once.
+the rebuilt APK's certificate. Only downloaded Gradle artifacts are cached, so a
+cache hit does not re-download every dependency; the compile still runs with
+`--no-build-cache`, and the JDK, Gradle distribution and keystore are checked on
+every run.
 
 To reproduce the same thing by hand, the keystore step is the only extra one:
 

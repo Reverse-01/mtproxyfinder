@@ -28,6 +28,9 @@
 #   --print-pins   print the pins this environment resolves to and exit.
 #   --keep         keep the work directory and print its path.
 #
+# Environment: GRADLE_CMD=/path/to/gradle runs that Gradle instead of the
+# source's ./gradlew (the CI job passes a checksum-verified 8.7 distribution).
+#
 # Exit status: 0 only when the pins match and the rebuilt bytes equal the
 # published asset; 1 for a build or comparison failure; 2 for a usage error;
 # 3 when the toolchain drifts from the pins.
@@ -229,12 +232,20 @@ if [ -n "$BUILD_SCRIPT" ]; then
     ( cd "$SRC" && bash "$BUILD_SCRIPT" ) > "$WORKDIR/build.log" 2>&1
     built=$?
 else
-    say "build=./gradlew :app:assembleRelease (isolated GRADLE_USER_HOME, --no-build-cache)"
-    if [ ! -x "$SRC/gradlew" ]; then
+    # GRADLE_CMD runs instead of the wrapper when set, which is how the CI job
+    # builds with a Gradle distribution it downloaded and checked itself
+    # (same 8.7 release, so the bytes are the same).
+    GRADLE=${GRADLE_CMD:-./gradlew}
+    say "build=$GRADLE :app:assembleRelease (isolated GRADLE_USER_HOME, --no-build-cache)"
+    if [ -z "$GRADLE_CMD" ] && [ ! -x "$SRC/gradlew" ]; then
         say "REBUILD_COMPARE_FAILED=no gradlew in the source"
         exit 1
     fi
-    ( cd "$SRC" && GRADLE_USER_HOME="$GRADLE_HOME" ./gradlew --no-daemon -q \
+    if [ -n "$GRADLE_CMD" ] && [ ! -x "$GRADLE_CMD" ]; then
+        say "REBUILD_COMPARE_FAILED=GRADLE_CMD is not executable: $GRADLE_CMD"
+        exit 1
+    fi
+    ( cd "$SRC" && GRADLE_USER_HOME="$GRADLE_HOME" "$GRADLE" --no-daemon -q \
         --no-build-cache :app:assembleRelease ) > "$WORKDIR/build.log" 2>&1
     built=$?
 fi
