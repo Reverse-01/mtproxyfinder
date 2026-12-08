@@ -1,0 +1,86 @@
+workflow=reproducible-tools
+job=device-upgrade
+run=47962292942
+run_url=https://github.com/Reverse-01/mtproxyfinder/actions/runs/47962292942
+head_sha=82d99c0b76baf0208acc733f1f9bc9d38fad7d55
+repo=Reverse-01/mtproxyfinder
+package=app.mtproxyfinder
+previous=v3.6 (versionCode 27)
+current=v3.7 (versionCode 28)
+pinned_signer=262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c
+started_at=2026-12-08T01:26:47Z
+apksigner=/usr/local/lib/android/sdk/build-tools/37.0.0/apksigner
+device_sdk=34
+device_release=14
+device_model=sdk_gphone64_x86_64
+device_qemu=1
+device_abi=x86_64
+
+--- published APKs ---
+PASS  v3.6 is the published bytes (sha256 358a833d585ada689e6eae8ccd8900eecae3eed397d370155e607ddf411bc68c, 4928271 bytes)
+PASS  v3.7 is the published bytes (sha256 b04516e909171414343aebe9d9b40ab9ddf457b8127e40f9a63b070afc1a03f5, 4923970 bytes)
+
+--- install previous release v3.6 ---
+install[v3.6] exit=0
+    | Performing Streamed Install
+    | Success
+installed_version_after_previous=27
+PASS  installed versionCode is 27
+
+--- upgrade to v3.7 with adb install -r ---
+install[v3.7] exit=0
+    | Performing Streamed Install
+    | Success
+PASS  adb install -r reported success over v3.6
+installed_version_after_upgrade=28
+PASS  installed versionCode after upgrade is 28
+PASS  package app.mtproxyfinder is installed
+installed_signer=262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c
+PASS  installed signer is the pinned certificate (262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c)
+
+--- launch after upgrade ---
+    | Starting: Intent { cmp=app.mtproxyfinder/.MainActivity }
+    | Status: ok
+    | LaunchState: COLD
+    | Activity: app.mtproxyfinder/.MainActivity
+    | TotalTime: 2440
+    | WaitTime: 2540
+    | Complete
+PASS  main activity started
+PASS  activity is resumed: topResumedActivity=ActivityRecord{98d1395 u0 app.mtproxyfinder/.MainActivity t8}
+app_pid=3388
+PASS  app process is alive
+crash_buffer_lines=0
+PASS  crash buffer is empty
+fatal_exceptions_after_launch=0
+PASS  no FATAL EXCEPTION in logcat
+
+--- negative: downgrade to v3.6 must be refused ---
+install[downgrade-v3.6] exit=1
+    | Performing Streamed Install
+    | adb: failed to install /tmp/tmp.3z069nfNqI/prev.apk: Failure [INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected: Update version code 27 is older than current 28]
+downgrade_exit=1
+PASS  downgrade refused with INSTALL_FAILED_VERSION_DOWNGRADE
+
+--- negative: another signing key must be refused ---
+other_signer=7f65b9c100a9ffd54f4faded0cf412e02f6a7d850b81040e88ef179b61f19460
+install[other-key] exit=1
+    | Serving...
+    | All files should be loaded. Notifying the device.
+    | Performing Incremental Install
+    | Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package app.mtproxyfinder signatures do not match newer version; ignoring!]
+    | Performing Streamed Install
+    | adb: failed to install /tmp/tmp.3z069nfNqI/other.apk: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package app.mtproxyfinder signatures do not match newer version; ignoring!]
+other_key_exit=1
+PASS  update from another signing key refused with INSTALL_FAILED_UPDATE_INCOMPATIBLE
+installed_signer_after_negative=262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c
+PASS  installed signer is still the pinned certificate
+
+--- final state ---
+final_version_code=28
+PASS  device still reports versionCode 28
+fatal_exceptions_after_second_launch=0
+PASS  second launch is clean
+finished_at=2026-12-08T01:27:23Z
+
+DEVICE_UPGRADE_OK package=app.mtproxyfinder versionCode=28 signer=262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c
