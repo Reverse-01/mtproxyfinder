@@ -1,0 +1,4 @@
+run=47960752813 head=2092d79f065579d6a7894a09810e7e725a063ef5
+sdk=/usr/local/lib/android/sdk
+FAIL  /dev/kvm is not readable and writable; an x86_64 emulator cannot boot here
+crw-rw---- 1 root kvm 10, 232 Dec  8 01:14 /dev/kvm
