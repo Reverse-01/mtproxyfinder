@@ -1,5 +1,5 @@
 {
-  "url": "https://tmpfiles.org/dl/1796689721.894f704d440bf203/wnATiyzLFKK9/source.tar.gz",
-  "sha256": "e82c53c2d37d7bb6dffbba52fd035086abefbc4c516288b28958c493c7e42379",
-  "message": "let the rebuild tool run a checksum-verified Gradle distribution via GRADLE_CMD"
+  "url": "https://tmpfiles.org/dl/1796690359.64394e8a54bb86bc/wgATiBzC482g/source.tar.gz",
+  "sha256": "a42441180b787f435259aee8d69f497dd5ddd1864cb51e65de1cc322583b7d7c",
+  "message": "let CI commit the digest it proved under artifacts/scan-evidence"
 }
