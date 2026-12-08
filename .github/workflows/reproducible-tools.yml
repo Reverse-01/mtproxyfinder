@@ -124,7 +124,7 @@ jobs:
 
   # The end-to-end proof: a clean runner, the pinned toolchain downloaded and
   # checksum-verified, the committed channel keystore, and the published v3.7
-  # asset rebuilt byte for byte.
+  # asset rebuilt byte for byte from tag v3.7.
   rebuild-published-apk:
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -206,7 +206,7 @@ jobs:
         run: |
           set -uo pipefail
           rc=0
-          tools/rebuild-compare.sh --tag v3.7 \
+          tools/rebuild-compare.sh --tag v3.7 --ref v3.7 \
             --pins tools/reproducible-pins.txt \
             --workdir "$REBUILD_WORKDIR" > "$RUNNER_TEMP/rebuild.log" 2>&1 || rc=$?
           # Print only the lines that carry the proof; the full log stays on the
@@ -218,6 +218,7 @@ jobs:
             tail -40 "$RUNNER_TEMP/rebuild.log"
             exit "$rc"
           fi
+          grep -q "source=git archive v3.7" "$RUNNER_TEMP/rebuild.log"
           grep -q "build=$GRADLE_CMD :app:assembleRelease" "$RUNNER_TEMP/rebuild.log"
           grep -q "REBUILD_COMPARE_OK tag=v3.7 sha256=$EXPECTED_APK_SHA256" \
             "$RUNNER_TEMP/rebuild.log"
