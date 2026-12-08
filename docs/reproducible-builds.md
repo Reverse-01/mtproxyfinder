@@ -65,7 +65,7 @@ dex order and the v2 signature were already stable.
 | compileSdk / targetSdk | 34 |
 | minSdk | 24 |
 | Android SDK Build-Tools | 35.0.0 |
-| Signing key | `~/.android/debug.keystore`, alias `androiddebugkey`, certificate sha256 `262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c` |
+| Signing key | `~/.android/debug.keystore`, alias `androiddebugkey`, store/key password `android`, certificate sha256 `262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c`, file sha256 `bbabc62d4bd20ad45fcad30e8c51c3025faa6b20107f1ec01acf60a4d37fb715`; the keystore itself is committed as `tools/channel-debug.keystore.b64` |
 
 The same values live in `tools/reproducible-pins.txt` (one `key=value` per line:
 `jdk`, `gradle`, `agp`, `kotlin`, `compile_sdk`, `build_tools`, `signer`), and
@@ -111,6 +111,34 @@ checks that `gradle`, `agp`, `kotlin` and `compile_sdk` in the pin table still
 describe the committed wrapper and build files — so a Gradle or AGP bump that
 forgets the pin table turns the job red.
 
+## The same rebuild runs on a clean CI runner
+
+The workflow's `rebuild-published-apk` job rebuilds tag `v3.7` from scratch on
+`ubuntu-latest` and requires the published digest. Nothing on the runner is
+inherited from a developer machine:
+
+| Input | Where it comes from | How it is pinned |
+| --- | --- | --- |
+| JDK | Adoptium release `jdk-17.0.21.1+2`, `OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz` | `sha256 0b0ac5ea…f7b4` checked with `sha256sum -c` before use. Its `bin/java`, `bin/javac` and `lib/modules` are byte-identical to the JDK that built the published APK |
+| Gradle 8.7 | the wrapper in the tag downloads `gradle-8.7-bin.zip` | the downloaded zip is checked against `sha256 544c35d6…961d` before the build |
+| Android SDK | `sdkmanager` into an empty directory | only `platforms;android-34`, `build-tools;35.0.0`, `platform-tools` are installed, so the tool's build-tools discovery cannot pick another version off a newer runner image |
+| Signing key | `tools/channel-debug.keystore.b64` (committed base64 of the channel keystore) | `tools/restore-channel-keystore.sh` writes it to `~/.android/debug.keystore` and checks both the file digest and the certificate sha256 against the pins |
+| Gradle dependencies | `actions/cache` on the rebuild's isolated `GRADLE_USER_HOME` | the compile still runs with `--no-build-cache`, so only downloaded artifacts are cached, never compiled outputs |
+
+The job runs the same `tools/rebuild-compare.sh --tag v3.7 --pins tools/reproducible-pins.txt`
+and fails on any pin mismatch exactly as it does locally; the pin check runs
+against the runner's real JDK, Gradle, AGP, Kotlin, compileSdk, build-tools and
+the rebuilt APK's certificate. Gradle 8.7 is already extracted and the module
+cache warm on a cache hit, so the job does not depend on a fresh download of
+every dependency on every run; on a cache miss it downloads them once.
+
+To reproduce the same thing by hand, the keystore step is the only extra one:
+
+```sh
+tools/restore-channel-keystore.sh          # writes ~/.android/debug.keystore
+tools/rebuild-compare.sh --tag v3.7 --pins tools/reproducible-pins.txt
+```
+
 ## Scope of the guarantee
 
 Proven in this pass, with logs in `artifacts/scan-evidence/`:
@@ -132,17 +160,21 @@ Proven in this pass, with logs in `artifacts/scan-evidence/`:
   Run C is the same upstream JDK version from a different vendor build, which
   shows javac/aapt2 output does not depend on the JDK distributor at this pin;
   the tool still reports the exact JDK and build-tools it used.
+- a clean GitHub Actions runner (`ubuntu-latest`, no cached build state) rebuilds
+  the published asset to the same digest from the pinned JDK archive and the
+  committed keystore; the run and its job steps are recorded under
+  `artifacts/scan-evidence/`.
 
 Not guaranteed:
 
 - a different JDK version, Gradle, AGP or build-tools, or a different signing
-  key, will produce different bytes — and now the tool refuses to compare at all
+  key, will produce different bytes — and the tool refuses to compare at all
   (exit 3) instead of calling that "not reproducible";
-- the signing key: `~/.android/debug.keystore` is the channel's key, and its
-  certificate is pinned. A machine without that file cannot reproduce the
-  published bytes, and CI cannot re-run the end-to-end rebuild without it,
-  which is why the shipped job enforces pins, drift and the tests rather than
-  pretending a different key would match;
+- the signing key is not secret any more: it is a debug keystore whose
+  certificate was always public and pinned, and it is committed so anyone can
+  reproduce the bytes. The update channel's trust still comes from the release
+  on GitHub (its digest) and from the versionCode rule, not from the key being
+  private;
 - the zip is not normalised against tools outside this toolchain (for example a
   different aapt2 PNG cruncher);
 - the APK is signed with the shared debug keystore: reproducibility here means

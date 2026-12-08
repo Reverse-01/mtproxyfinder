@@ -44,10 +44,16 @@ run on another JDK, Gradle, AGP, Kotlin plugin or build-tools stops with `PIN_MI
 3 before building, instead of reporting a byte mismatch for an artefact that was never comparable.
 The pin check, its drift self-test, the tests that prove those tests can fail, and the check that
 the pin table still matches the committed wrapper and build files all run in the
-`reproducible-tools` workflow (`.github/workflows/reproducible-tools.yml`). Pinned inputs, the exact
-commands, the verified environments (three independent rebuilds of v3.7 that match the published
-asset, one of them on a second JDK vendor) and the limits of the guarantee (different toolchain
-versions or signing key produce different bytes) are in
+`reproducible-tools` workflow (`.github/workflows/reproducible-tools.yml`).
+
+That workflow also rebuilds the published v3.7 APK on a clean runner and requires the published
+digest: it downloads Eclipse Temurin 17.0.21.1+2 (checksum verified), lets the tag's wrapper fetch
+Gradle 8.7 (the zip checked against its pinned sha256), installs exactly build-tools 35.0.0 and
+platform 34 into an empty SDK, and recreates the channel signing keystore from the committed
+`tools/channel-debug.keystore.b64` with `tools/restore-channel-keystore.sh`, which checks both the
+keystore digest and the pinned certificate. Pinned inputs, the exact commands, the verified
+environments (three independent local rebuilds plus the CI rebuild that match the published asset)
+and the limits of the guarantee (different toolchain versions produce different bytes) are in
 [`docs/reproducible-builds.md`](docs/reproducible-builds.md).
 
 ## How the updater uses it
