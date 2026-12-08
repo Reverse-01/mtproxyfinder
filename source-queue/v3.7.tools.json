@@ -1,5 +1,5 @@
 {
-  "url": "https://tmpfiles.org/dl/1796691384.74d649d718b57bac/w1AFiCidTYBT/source.tar.gz",
-  "sha256": "53879e2f54456c2b03b6c76038c4de9bc43702cf9a831d7cacfbf82bef5eb843",
-  "message": "device proof: install v3.6 then upgrade to v3.7 on an API 34 emulator"
+  "url": "https://tmpfiles.org/dl/1796691793.52004c6e1d950c90/wcAgiVitbSC6/source.tar.gz",
+  "sha256": "f2f70ef1cdeef8543439814d8a073d65b60f4bc669787af41ceacb48f1bbaabc",
+  "message": "restore the app module on main and add the on-device install/upgrade test"
 }
