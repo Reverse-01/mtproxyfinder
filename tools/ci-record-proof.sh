@@ -49,5 +49,8 @@ if git diff --cached --quiet; then
     exit 0
 fi
 git commit -m "ci: record the v3.7 rebuild proof for run $RUN_ID"
+# Two jobs may record evidence at nearly the same time; rebase instead of losing
+# the other commit.
+git pull --rebase --autostash origin main
 git push
 echo "PROOF_RECORDED=$OUT"
