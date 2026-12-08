@@ -4,6 +4,8 @@
 #
 # Everything that turned out to be runner-specific lives here rather than in the
 # workflow, so a fix is a one-file change:
+#   - /dev/kvm is root:kvm 0660 and the runner user is not always in the kvm
+#     group, so it is opened for the job (sudo chmod) before the emulator runs;
 #   - the emulator binary needs libpulse and the usual X/NSS libraries even when
 #     it runs with -no-window; ubuntu-26.04 does not ship them all;
 #   - sdkmanager sometimes leaves a truncated package behind, so packages are
@@ -34,6 +36,15 @@ log "run=${RUN_ID} head=${GITHUB_SHA:-local}"
 log "sdk=$SDK"
 
 # --- 1. KVM -------------------------------------------------------------------
+# Two different hosted runners in a row disagreed about this file: mode 0660
+# root:kvm, and whether the job user could open it. Opening it explicitly makes
+# the run repeatable instead of depending on the image's group setup.
+if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
+    log "kvm_not_writable=1"
+    ls -l /dev/kvm >> "$BOOT_LOG" 2>&1
+    id >> "$BOOT_LOG" 2>&1
+    sudo chmod 666 /dev/kvm >> "$BOOT_LOG" 2>&1 || true
+fi
 if [ ! -r /dev/kvm ] || [ ! -w /dev/kvm ]; then
     log "FAIL  /dev/kvm is not readable and writable; an x86_64 emulator cannot boot here"
     ls -l /dev/kvm >> "$BOOT_LOG" 2>&1
