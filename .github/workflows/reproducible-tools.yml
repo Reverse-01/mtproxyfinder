@@ -2,7 +2,8 @@ name: reproducible-tools
 
 # Keeps the reproducibility claim from rotting: the rebuild tool must refuse a
 # toolchain that is not the pinned one, the pin table must still describe the
-# committed Gradle/AGP/Kotlin/compileSdk, and the self-tests must be able to fail.
+# committed Gradle/AGP/Kotlin/compileSdk, the self-tests must be able to fail,
+# and a clean runner must rebuild the published v3.7 APK byte for byte.
 on:
   push:
     branches: [main]
@@ -37,6 +38,20 @@ permissions:
 concurrency:
   group: reproducible-tools-${{ github.ref }}
   cancel-in-progress: true
+
+env:
+  # The published v3.7 asset. The rebuild job fails unless the rebuilt file has
+  # exactly these bytes; the digest is also the pin in tools/reproducible-pins.txt.
+  EXPECTED_APK_SHA256: b04516e909171414343aebe9d9b40ab9ddf457b8127e40f9a63b070afc1a03f5
+  EXPECTED_APK_SIZE: "4923970"
+  # Eclipse Temurin 17.0.21.1+2, x64 Linux, exactly the JDK build the published
+  # APK was compiled with (the local proof used this archive: bin/java,
+  # bin/javac and lib/modules are byte-identical to it).
+  JDK_URL: https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz
+  JDK_SHA256: 0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4
+  JDK_DIR: jdk-17.0.21.1+2
+  # Gradle 8.7 binary distribution the wrapper in the v3.7 tree downloads.
+  GRADLE_ZIP_SHA256: 544c35d6bd849ae8a5ed0bcea39ba677dc40f49df7d1835561582da2009b961d
 
 jobs:
   pins-and-tests:
@@ -85,3 +100,119 @@ jobs:
 
       - name: Queue selection self-test
         run: bash tools/test-queue-selection.sh
+
+      - name: Keystore material restores the pinned certificate
+        run: |
+          set -euo pipefail
+          HOME="$RUNNER_TEMP/keystore-check" bash tools/restore-channel-keystore.sh
+          # One flipped character of the base64 must be refused: the digest and
+          # the certificate pin are both checked, not skipped.
+          python3 - <<'PY'
+          data = bytearray(open("tools/channel-debug.keystore.b64", "rb").read())
+          data[10] = ord("B") if data[10] != ord("B") else ord("C")
+          open("/tmp/corrupt.b64", "wb").write(data)
+          PY
+          if KEYSTORE_B64=/tmp/corrupt.b64 HOME="$RUNNER_TEMP/keystore-bad" \
+             bash tools/restore-channel-keystore.sh; then
+            echo "FAIL  a corrupted keystore was accepted"; exit 1
+          else
+            echo "PASS  a corrupted keystore is refused"
+          fi
+
+  # The end-to-end proof: a clean runner, the pinned toolchain downloaded and
+  # checksum-verified, the committed channel keystore, and the published v3.7
+  # asset rebuilt byte for byte.
+  rebuild-published-apk:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    needs: pins-and-tests
+    steps:
+      - name: Checkout (tags included, the rebuild exports tag v3.7)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Eclipse Temurin 17.0.21.1+2 (checksum verified)
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 2 -o "$RUNNER_TEMP/jdk.tgz" "$JDK_URL"
+          echo "$JDK_SHA256  $RUNNER_TEMP/jdk.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/jdk"
+          tar -xzf "$RUNNER_TEMP/jdk.tgz" -C "$RUNNER_TEMP/jdk"
+          test -x "$RUNNER_TEMP/jdk/$JDK_DIR/bin/javac"
+          echo "JAVA_HOME=$RUNNER_TEMP/jdk/$JDK_DIR" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/jdk/$JDK_DIR/bin/java" -version
+
+      - name: Minimal Android SDK with exactly build-tools 35.0.0 and platform 34
+        run: |
+          set -euo pipefail
+          SDK="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$SDK"
+          cp -a "$ANDROID_SDK_ROOT/licenses" "$SDK/licenses"
+          # Licenses come from the image's SDK; the packages themselves are the
+          # exact pinned versions, in a directory that holds nothing else.
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" \
+            "platforms;android-34" "build-tools;35.0.0" "platform-tools" > /dev/null
+          ls "$SDK/build-tools" "$SDK/platforms"
+          # Exactly one build-tools version: the tool's discovery cannot pick
+          # another one off a newer runner image.
+          test "$(ls "$SDK/build-tools" | wc -l)" = "1"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
+
+      - name: Restore the channel signing keystore from committed material
+        run: bash tools/restore-channel-keystore.sh
+
+      - name: Restore the Gradle home (verified 8.7 distribution + dependencies)
+        uses: actions/cache@v4
+        with:
+          path: ${{ runner.temp }}/gradle-home
+          key: gradle-8.7-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
+          restore-keys: gradle-8.7-
+
+      - name: Seed the rebuild's isolated Gradle home and verify Gradle 8.7
+        run: |
+          set -euo pipefail
+          HOME_CACHE="$RUNNER_TEMP/gradle-home"
+          WORK="$RUNNER_TEMP/rebuild"
+          mkdir -p "$HOME_CACHE" "$WORK"
+          rm -rf "$WORK/source" "$WORK/gradle-home"
+          cp -a "$HOME_CACHE" "$WORK/gradle-home"
+          # The wrapper downloads gradle-8.7-bin.zip into this home; the zip it
+          # actually uses is checked against the pinned digest before the build.
+          GRADLE_USER_HOME="$WORK/gradle-home" ./gradlew --version
+          zip=$(find "$WORK/gradle-home/wrapper/dists" -name 'gradle-8.7-bin.zip' | head -1)
+          test -n "$zip"
+          echo "$GRADLE_ZIP_SHA256  $zip" | sha256sum -c -
+          echo "REBUILD_WORKDIR=$WORK" >> "$GITHUB_ENV"
+          echo "GRADLE_HOME_CACHE=$HOME_CACHE" >> "$GITHUB_ENV"
+
+      - name: Rebuild v3.7 and compare with the published asset
+        run: |
+          set -euo pipefail
+          tools/rebuild-compare.sh --tag v3.7 \
+            --pins tools/reproducible-pins.txt \
+            --workdir "$REBUILD_WORKDIR" 2>&1 | tee "$RUNNER_TEMP/rebuild.log"
+          grep -q "REBUILD_COMPARE_OK tag=v3.7 sha256=$EXPECTED_APK_SHA256" \
+            "$RUNNER_TEMP/rebuild.log"
+          grep -q "rebuilt_size=$EXPECTED_APK_SIZE" "$RUNNER_TEMP/rebuild.log"
+
+      - name: Publish the proof in the job summary
+        if: always()
+        run: |
+          {
+            echo "### v3.7 reproducible rebuild"
+            echo '```'
+            grep -E '^(PASS|FAIL|PIN_MISMATCH|rebuilt_|asset_|source=|REBUILD)' \
+              "$RUNNER_TEMP/rebuild.log" || echo "(no rebuild log)"
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the populated Gradle home for the next run
+        if: always()
+        run: |
+          set -euo pipefail
+          if [ -d "$REBUILD_WORKDIR/gradle-home" ] && [ -n "${GRADLE_HOME_CACHE:-}" ]; then
+            mkdir -p "$GRADLE_HOME_CACHE"
+            cp -a "$REBUILD_WORKDIR/gradle-home/." "$GRADLE_HOME_CACHE/"
+          fi
