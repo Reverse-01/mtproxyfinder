@@ -1,5 +1,5 @@
 {
-  "url": "https://tmpfiles.org/dl/1796690359.64394e8a54bb86bc/wgATiBzC482g/source.tar.gz",
-  "sha256": "a42441180b787f435259aee8d69f497dd5ddd1864cb51e65de1cc322583b7d7c",
-  "message": "let CI commit the digest it proved under artifacts/scan-evidence"
+  "url": "https://tmpfiles.org/dl/1796690759.191e2da9ffc8df19/wtAOi8iPAMAX/source.tar.gz",
+  "sha256": "0cffaa3b54477531733a326e44e05fb09bcc34221a9e4d620a035fac99149a07",
+  "message": "make --tag select the exported revision so a rebuild really is of that tag"
 }
