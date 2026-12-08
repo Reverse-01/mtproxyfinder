@@ -29,6 +29,17 @@ jobs:
           echo "$SRC_SHA  /tmp/source.tar.gz" | sha256sum -c -
           mkdir -p /tmp/source
           tar -xzf /tmp/source.tar.gz -C /tmp/source
+      - name: The tarball must carry the module it is about to replace
+        run: |
+          set -euo pipefail
+          # This job deletes app/ before copying, so a tools-and-docs-only upload
+          # silently removed the whole app module from main once. Refuse a
+          # tarball that does not contain the source it would replace.
+          test -f /tmp/source/app/build.gradle.kts
+          test -d /tmp/source/app/src/main
+          test -f /tmp/source/settings.gradle.kts
+          test -f /tmp/source/gradle/wrapper/gradle-wrapper.properties
+          echo "tarball carries the app module ($(find /tmp/source/app -type f | wc -l) files)"
       - env:
           MESSAGE: ${{ steps.q.outputs.message }}
         run: |
