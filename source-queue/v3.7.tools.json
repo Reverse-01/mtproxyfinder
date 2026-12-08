@@ -1,5 +1,5 @@
 {
-  "url": "https://tmpfiles.org/dl/1796687465.493debf4969e217e/wAAyioQENsbs/source.tar.gz",
-  "sha256": "ce0891a4dce4317a972fa2bfb53add0489d166d3e7b1ee2c67aa9d62768f5353",
-  "message": "pin the rebuild toolchain, enforce it with exit 3, prove the drift check, and document the verified environments"
+  "url": "https://tmpfiles.org/dl/1796688840.08d49949a6a5e162/whAFifzi7EYD/source.tar.gz",
+  "sha256": "5be38c3da49c31088f2bd3528427155311647c42e68866334981f17ede80386e",
+  "message": "commit the channel keystore material and the restore step for CI rebuilds"
 }
