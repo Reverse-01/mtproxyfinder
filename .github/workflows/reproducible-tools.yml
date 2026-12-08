@@ -255,9 +255,11 @@ jobs:
           fi
 
   # The published bytes matter only if Android itself accepts them: this job
-  # installs v3.6 on a booted API 34 emulator, upgrades it to v3.7 with
-  # `adb install -r`, launches the app, and checks the same things a user would
-  # see -- versionCode, signer, no crash -- plus two negative cases.
+  # boots an API 34 emulator with KVM, installs v3.6, upgrades it to v3.7 with
+  # `adb install -r`, launches the app, and checks what a user would see --
+  # versionCode, signer, no crash -- plus two negative cases. The runner-specific
+  # preparation lives in tools/device-upgrade-ci.sh so it can be fixed without
+  # touching this file.
   device-upgrade:
     runs-on: ubuntu-latest
     timeout-minutes: 45
@@ -269,97 +271,14 @@ jobs:
       - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Hardware acceleration for the emulator (fail loudly, not silently)
-        run: |
-          set -euo pipefail
-          ls -l /dev/kvm
-          test -r /dev/kvm && test -w /dev/kvm
-          echo "kvm=ok"
-
       - name: JDK 17 (keytool for the wrong-key negative case)
         uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: "17"
 
-      - name: Install the SDK packages the device test needs (retried)
-        run: |
-          set -euo pipefail
-          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
-          SM="$SDK/cmdline-tools/latest/bin/sdkmanager"
-          # The first attempt at the emulator package died with "Error reading
-          # Zip content from a SeekableByteChannel": a truncated download that
-          # sdkmanager then kept re-reading. Retry with a clean cache instead of
-          # letting one flaky download decide the run.
-          install() {
-            for attempt in 1 2 3; do
-              if "$SM" --sdk_root="$SDK" --install "$@" > /tmp/sdkmanager.log 2>&1; then
-                echo "sdkmanager: installed $* (attempt $attempt)"
-                return 0
-              fi
-              echo "sdkmanager failed (attempt $attempt):"
-              tail -5 /tmp/sdkmanager.log
-              rm -rf "$HOME/.android/cache" "$SDK/.temp" "$SDK/.downloadIntermediates"
-              sleep 15
-            done
-            return 1
-          }
-          yes | "$SM" --sdk_root="$SDK" --licenses > /dev/null || true
-          install "platform-tools" "emulator" "build-tools;35.0.0" \
-                  "platforms;android-34" "system-images;android-34;google_apis;x86_64"
-          bt=$(ls -d "$SDK"/build-tools/*/ | sort -V | tail -1)
-          echo "build_tools=$bt"
-          test -x "$bt/apksigner"
-          test -x "$bt/zipalign"
-          "$SDK/emulator/emulator" -version | head -2
-          echo "--- accel-check"
-          "$SDK/emulator/emulator" -accel-check || true
-
-      - name: Create the API 34 AVD
-        run: |
-          set -euo pipefail
-          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
-          echo "no" | "$SDK/cmdline-tools/latest/bin/avdmanager" create avd \
-            -n test -k "system-images;android-34;google_apis;x86_64" -d pixel_6 --force
-          "$SDK/cmdline-tools/latest/bin/avdmanager" list avd
-          grep -E 'image.sysdir|hw.cpu.arch|hw.ramSize|hw.gpu' "$HOME/.android/avd/test.avd/config.ini" || true
-
-      - name: Boot the emulator with KVM and wait for boot_completed
-        run: |
-          set -euo pipefail
-          SDK="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
-          ADB="$SDK/platform-tools/adb"
-          BOOT_LOG="artifacts/scan-evidence/device-boot-run-${GITHUB_RUN_ID}.log"
-          mkdir -p artifacts/scan-evidence
-          # Started detached so the next step can talk to it through adb; the
-          # workflow runner keeps the machine alive between steps.
-          nohup "$SDK/emulator/emulator" -avd test \
-            -no-window -no-audio -no-snapshot -no-boot-anim \
-            -gpu swiftshader_indirect -accel on -memory 3072 -cores 2 \
-            > /tmp/emulator.log 2>&1 &
-          echo "emulator_pid=$!" | tee "$BOOT_LOG"
-          booted=0
-          for i in $(seq 1 150); do
-            if [ "$("$ADB" shell getprop sys.boot_completed 2>/dev/null | tr -d '\r')" = "1" ]; then
-              booted=1; echo "boot_completed after ~$((i * 2))s" | tee -a "$BOOT_LOG"; break
-            fi
-            sleep 2
-          done
-          "$ADB" devices | tee -a "$BOOT_LOG"
-          if [ "$booted" != 1 ]; then
-            echo "FAIL  the emulator never finished booting" | tee -a "$BOOT_LOG"
-            tail -50 /tmp/emulator.log | tee -a "$BOOT_LOG"
-            exit 1
-          fi
-          echo "device_sdk=$("$ADB" shell getprop ro.build.version.sdk | tr -d '\r')" | tee -a "$BOOT_LOG"
-          echo "device_model=$("$ADB" shell getprop ro.product.model | tr -d '\r')" | tee -a "$BOOT_LOG"
-          echo "device_qemu=$("$ADB" shell getprop ro.kernel.qemu | tr -d '\r')" | tee -a "$BOOT_LOG"
-          grep -m2 -E 'KVM|accel|kvm' /tmp/emulator.log | tee -a "$BOOT_LOG" || true
-
-      - name: Install v3.6, upgrade to v3.7 and launch it on the running emulator
-        run: |
-          export ANDROID_HOME="${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}"
-          bash tools/device-upgrade-test.sh
+      - name: Boot an API 34 emulator and install v3.6, then v3.7, on it
+        run: bash tools/device-upgrade-ci.sh
 
       - name: Record the proof under artifacts/scan-evidence
         if: always()
