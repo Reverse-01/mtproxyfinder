@@ -201,10 +201,20 @@ jobs:
 
       - name: Rebuild v3.7 and compare with the published asset
         run: |
-          set -euo pipefail
+          set -uo pipefail
+          rc=0
           tools/rebuild-compare.sh --tag v3.7 \
             --pins tools/reproducible-pins.txt \
-            --workdir "$REBUILD_WORKDIR" 2>&1 | tee "$RUNNER_TEMP/rebuild.log"
+            --workdir "$REBUILD_WORKDIR" > "$RUNNER_TEMP/rebuild.log" 2>&1 || rc=$?
+          # Print only the lines that carry the proof; the full log stays on the
+          # runner and is shown below when the tool fails.
+          grep -E '^(PASS|FAIL|PIN_MISMATCH|toolchain_|pinned_|pins=|source=|build=|rebuilt_|asset_|REBUILD)' \
+            "$RUNNER_TEMP/rebuild.log" || true
+          if [ "$rc" -ne 0 ]; then
+            echo "REBUILD_STEP_FAILED exit=$rc"
+            tail -40 "$RUNNER_TEMP/rebuild.log"
+            exit "$rc"
+          fi
           grep -q "build=$GRADLE_CMD :app:assembleRelease" "$RUNNER_TEMP/rebuild.log"
           grep -q "REBUILD_COMPARE_OK tag=v3.7 sha256=$EXPECTED_APK_SHA256" \
             "$RUNNER_TEMP/rebuild.log"
