@@ -50,7 +50,10 @@ env:
   JDK_URL: https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz
   JDK_SHA256: 0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4
   JDK_DIR: jdk-17.0.21.1+2
-  # Gradle 8.7 binary distribution the wrapper in the v3.7 tree downloads.
+  # Gradle 8.7 binary distribution the wrapper in the v3.7 tree names. It is
+  # downloaded by the job itself, verified, and passed to the rebuild tool as
+  # GRADLE_CMD, so the build never runs a Gradle the runner image supplied.
+  GRADLE_URL: https://services.gradle.org/distributions/gradle-8.7-bin.zip
   GRADLE_ZIP_SHA256: 544c35d6bd849ae8a5ed0bcea39ba677dc40f49df7d1835561582da2009b961d
 
 jobs:
@@ -163,29 +166,36 @@ jobs:
       - name: Restore the channel signing keystore from committed material
         run: bash tools/restore-channel-keystore.sh
 
-      - name: Restore the Gradle home (verified 8.7 distribution + dependencies)
+      - name: Gradle 8.7 distribution (checksum verified)
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 2 -o "$RUNNER_TEMP/gradle.zip" "$GRADLE_URL"
+          echo "$GRADLE_ZIP_SHA256  $RUNNER_TEMP/gradle.zip" | sha256sum -c -
+          rm -rf "$RUNNER_TEMP/gradle-dist"
+          mkdir -p "$RUNNER_TEMP/gradle-dist"
+          unzip -q "$RUNNER_TEMP/gradle.zip" -d "$RUNNER_TEMP/gradle-dist"
+          gradle="$RUNNER_TEMP/gradle-dist/gradle-8.7/bin/gradle"
+          test -x "$gradle"
+          echo "GRADLE_CMD=$gradle" >> "$GITHUB_ENV"
+          "$gradle" --version | sed -n '1,8p'
+
+      - name: Restore the Gradle home (downloaded artifacts only)
         uses: actions/cache@v4
         with:
           path: ${{ runner.temp }}/gradle-home
           key: gradle-8.7-${{ hashFiles('gradle/wrapper/gradle-wrapper.properties') }}
           restore-keys: gradle-8.7-
 
-      - name: Seed the rebuild's isolated Gradle home and verify Gradle 8.7
+      - name: Seed the rebuild's isolated Gradle home from the cache
         run: |
           set -euo pipefail
           HOME_CACHE="$RUNNER_TEMP/gradle-home"
           WORK="$RUNNER_TEMP/rebuild"
           mkdir -p "$HOME_CACHE" "$WORK"
           rm -rf "$WORK/source" "$WORK/gradle-home"
+          # Only downloaded artifacts are restored here; the compile itself still
+          # runs with --no-build-cache.
           cp -a "$HOME_CACHE" "$WORK/gradle-home"
-          # The wrapper downloads gradle-8.7-bin.zip into this home; the zip it
-          # actually uses is checked against the pinned digest before the build.
-          GRADLE_USER_HOME="$WORK/gradle-home" ./gradlew --version
-          # -print -quit rather than `| head -1`: with pipefail a SIGPIPE from
-          # head would fail the step instead of the check.
-          zip=$(find "$WORK/gradle-home/wrapper/dists" -name 'gradle-8.7-bin.zip' -print -quit)
-          test -n "$zip"
-          echo "$GRADLE_ZIP_SHA256  $zip" | sha256sum -c -
           echo "REBUILD_WORKDIR=$WORK" >> "$GITHUB_ENV"
           echo "GRADLE_HOME_CACHE=$HOME_CACHE" >> "$GITHUB_ENV"
 
@@ -195,6 +205,7 @@ jobs:
           tools/rebuild-compare.sh --tag v3.7 \
             --pins tools/reproducible-pins.txt \
             --workdir "$REBUILD_WORKDIR" 2>&1 | tee "$RUNNER_TEMP/rebuild.log"
+          grep -q "build=$GRADLE_CMD :app:assembleRelease" "$RUNNER_TEMP/rebuild.log"
           grep -q "REBUILD_COMPARE_OK tag=v3.7 sha256=$EXPECTED_APK_SHA256" \
             "$RUNNER_TEMP/rebuild.log"
           grep -q "rebuilt_size=$EXPECTED_APK_SIZE" "$RUNNER_TEMP/rebuild.log"
@@ -205,7 +216,7 @@ jobs:
           {
             echo "### v3.7 reproducible rebuild"
             echo '```'
-            grep -E '^(PASS|FAIL|PIN_MISMATCH|rebuilt_|asset_|source=|REBUILD)' \
+            grep -E '^(PASS|FAIL|PIN_MISMATCH|rebuilt_|asset_|source=|build=|REBUILD)' \
               "$RUNNER_TEMP/rebuild.log" || echo "(no rebuild log)"
             echo '```'
           } >> "$GITHUB_STEP_SUMMARY"
