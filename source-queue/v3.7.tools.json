@@ -1,5 +1,5 @@
 {
-  "url": "https://tmpfiles.org/dl/1796782338.acbdba32440f902d/wSA9R3v0DSe6/source.tar.gz",
-  "sha256": "25320cf2749696061d33493bd651c526f3f10d3cdf16f547608e9af8780ddece",
-  "message": "docs: the published APK installs and upgrades on a running API 34 Android"
+  "url": "https://tmpfiles.org/dl/1796782968.88d974c063d9deeb/wPAORe3UVx5R/source.tar.gz",
+  "sha256": "ef927c0663bb3c672d05bd1ca9d05801adb7d6d3195880bda0c2b7bfb71ebcbf",
+  "message": "tools: keep the emulator driver that actually booted (KVM opened, AVD path explicit)"
 }
