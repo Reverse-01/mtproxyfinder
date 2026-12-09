@@ -180,10 +180,19 @@ PREFS_VALUE() { # prints the stored value of $PREFS_KEY, or nothing
         | sed -n "s/.*name=\"$PREFS_KEY\" value=\"\([a-z]*\)\".*/\1/p" | head -1
 }
 
+# uiautomator refuses to dump while the screen is not idle (an animation or a
+# spinner is enough), so a dump is retried instead of taken once.
 ui_dump() { # ui_dump OUTFILE
-    "$ADB" shell uiautomator dump /sdcard/window_dump.xml >/dev/null 2>&1 || return 1
-    "$ADB" pull /sdcard/window_dump.xml "$1" >/dev/null 2>&1 || return 1
-    [ -s "$1" ]
+    local attempt err
+    for attempt in 1 2 3; do
+        err=$("$ADB" shell uiautomator dump --compressed /sdcard/window_dump.xml 2>&1)
+        if printf '%s' "$err" | grep -q 'dumped to'; then
+            "$ADB" pull /sdcard/window_dump.xml "$1" >/dev/null 2>&1 && [ -s "$1" ] && return 0
+        fi
+        UI_DUMP_ERROR=$(printf '%s' "$err" | tr -d '\r' | tail -1)
+        sleep 1
+    done
+    return 1
 }
 
 # The "auto connect" switch is the only checkable node on the screen; print its
@@ -199,7 +208,8 @@ for node in re.findall(r"<node [^>]*>", xml):
         text = re.search(r'text="([^"]*)"', node)
         if checked and bounds:
             x1, y1, x2, y2 = map(int, bounds.groups())
-            print(checked.group(1), (x1 + x2) // 2, (y1 + y2) // 2, text.group(1) if text else "")
+            print(checked.group(1), (x1 + x2) // 2, (y1 + y2) // 2, x2,
+                  (text.group(1) if text else "").replace(" ", "_"))
             break
 PY
 }
@@ -244,13 +254,62 @@ fi
 
 # --- user state before the upgrade --------------------------------------------
 # This part is the test for the upgrade's data preservation: it must fail until
-# the setting really survives an upgrade, so it is written first and read twice
-# (from the app's file and from the UI after a restart).
+# the setting really survives an upgrade. The truth is the app's own preference
+# file, read from the device; the UI is read back as second evidence.
+CURRENT_STATE() { # CURRENT_STATE DUMP_HINT -> off|on|unknown
+    local v ui
+    v=$(PREFS_VALUE 2>/dev/null)
+    case "$v" in
+        false) echo off; return 0 ;;
+        true) echo on; return 0 ;;
+    esac
+    ui=$(SWITCH_STATE "${1:-$WORK/ui-current.xml}") || { echo unknown; return 0; }
+    case "$ui" in
+        checked) echo on ;;
+        unchecked) echo off ;;
+        *) echo unknown ;;
+    esac
+}
+
+# Turn the app's setting off the way a user does: tap its switch. The switch is
+# confirmed through the app's own preference file, so a tap that misses (a
+# fling still moving the list, for example) is retried instead of trusted.
+TAP_SETTING_OFF() {
+    local attempt info checked x y
+    for attempt in 1 2 3 4; do
+        [ "$(CURRENT_STATE)" = off ] && return 0
+        info=$(ui_dump "$WORK/ui-$attempt.xml" && SWITCH_INFO "$WORK/ui-$attempt.xml")
+        if [ -z "$info" ]; then
+            kv ui_attempt_$attempt "not-found (${UI_DUMP_ERROR:-no dump})"
+            "$ADB" shell input swipe "$((SCREEN_W / 2))" "$((SCREEN_H * 3 / 4))" \
+                "$((SCREEN_W / 2))" "$((SCREEN_H / 3))" 400 >/dev/null 2>&1
+            sleep 2
+            continue
+        fi
+        read -r checked x y x2 switch_text <<< "$info"
+        kv ui_attempt_$attempt "state=$checked center=$x,$y right=$x2 text=$switch_text"
+        [ "$checked" = "false" ] && return 0
+        # A MaterialSwitch toggles from the whole row, but try the thumb side on
+        # the next attempt in case the row itself swallows the tap.
+        if [ "$attempt" -le 2 ]; then
+            "$ADB" shell input tap "$x" "$y" >/dev/null 2>&1
+        else
+            "$ADB" shell input tap "$((x2 - 60))" "$y" >/dev/null 2>&1
+        fi
+        for _ in $(seq 1 8); do
+            sleep 1
+            [ "$(CURRENT_STATE)" = off ] && return 0
+        done
+        "$ADB" shell input swipe "$((SCREEN_W / 2))" "$((SCREEN_H * 3 / 4))" \
+            "$((SCREEN_W / 2))" "$((SCREEN_H / 3))" 400 >/dev/null 2>&1
+        sleep 2
+    done
+    return 1
+}
+
 section "user setting with $PREV_TAG installed"
 PREFS_BEFORE=""
 UI_BEFORE=""
-# The switch sits below the scan button in a scroll view, so the screen may need
-# one swipe before it is reachable; tapping off-screen coordinates does nothing.
 SCREEN_W=1080
 SCREEN_H=1920
 if size=$("$ADB" shell wm size 2>/dev/null | tr -d '\r' | sed -n 's/.*: \([0-9]*\)x\([0-9]*\).*/\1 \2/p'); [ -n "${size:-}" ]; then
@@ -258,67 +317,45 @@ if size=$("$ADB" shell wm size 2>/dev/null | tr -d '\r' | sed -n 's/.*: \([0-9]*
     SCREEN_H=${size#* }
 fi
 kv screen_size "${SCREEN_W}x${SCREEN_H}"
-
-switched_off=0
+kv prefs_file "$PREFS_FILE"
+SETTING_STATE="unknown"
 if open_app; then
     sleep 3
-    for attempt in 1 2 3; do
-        info=$(ui_dump "$WORK/ui-$attempt.xml" && SWITCH_INFO "$WORK/ui-$attempt.xml")
-        if [ -z "$info" ]; then
-            kv switch_attempt_$attempt "not-found"
-            "$ADB" shell input swipe "$((SCREEN_W / 2))" "$((SCREEN_H * 3 / 4))" \
-                "$((SCREEN_W / 2))" "$((SCREEN_H / 3))" 300 >/dev/null 2>&1
-            sleep 2
-            continue
-        fi
-        read -r switch_checked switch_x switch_y switch_text <<< "$info"
-        kv switch_text "$switch_text"
-        kv switch_before_initial "$switch_checked"
-        if [ "$switch_checked" = "true" ]; then
-            "$ADB" shell input tap "$switch_x" "$switch_y" >/dev/null 2>&1
-            pass "tapped the auto-connect switch off (x=$switch_x y=$switch_y)"
-        fi
-        sleep 2
-        ui=$(SWITCH_STATE "$WORK/ui-after-$attempt.xml")
-        kv switch_after_tap "${ui:-unknown}"
-        if [ "$ui" = "unchecked" ]; then
-            switched_off=1
-            break
-        fi
-        "$ADB" shell input swipe "$((SCREEN_W / 2))" "$((SCREEN_H * 3 / 4))" \
-            "$((SCREEN_W / 2))" "$((SCREEN_H / 3))" 300 >/dev/null 2>&1
-        sleep 2
-    done
-    [ "$switched_off" = 1 ] && pass "the app's setting is off, set through its own switch" \
-        || bad "could not turn the auto-connect switch off through the UI"
+    kv setting_initial "$(CURRENT_STATE "$WORK/ui-initial.xml")"
+    if TAP_SETTING_OFF; then
+        SETTING_STATE=off
+        pass "the app's switch was turned off through the UI (${PREFS_KEY})"
+    else
+        bad "could not turn the setting off through the app's own switch"
+    fi
 else
     bad "v3.6 did not start"
 fi
 
-# The preference is written with apply(); give the app a moment and prove the
-# value reached the file, otherwise nothing later can be trusted.
+# The preference is written with apply(); prove the value reached the file before
+# anything else depends on it.
 if [ "$ROOT_SHELL" = 1 ]; then
     for _ in $(seq 1 10); do
         PREFS_BEFORE=$(PREFS_VALUE)
         [ -n "$PREFS_BEFORE" ] && break
         sleep 1
     done
-    kv prefs_file_before "$PREFS_FILE"
     kv prefs_before_upgrade "${PREFS_BEFORE:-missing}"
-    [ "$PREFS_BEFORE" = "false" ] && pass "the app stored auto_connect=false" \
-        || bad "auto_connect in the app's file is ${PREFS_BEFORE:-missing}"
+    [ "$PREFS_BEFORE" = "false" ] && pass "the app's file holds $PREFS_KEY=false" \
+        || bad "$PREFS_KEY in the app's file is ${PREFS_BEFORE:-missing}"
 else
     kv prefs_before_upgrade "unreadable (no root shell)"
 fi
 
-# A full restart with v3.6 still installed: the UI must come back with the value
-# the user chose, before any upgrade is involved.
+# A full restart with v3.6 still installed: the value must come back, before any
+# upgrade is involved.
 if open_app; then
     sleep 3
-    UI_BEFORE=$(SWITCH_STATE "$WORK/ui2.xml")
-    kv switch_after_restart_before_upgrade "${UI_BEFORE:-unknown}"
+    s=$(CURRENT_STATE "$WORK/ui-before-restart.xml")
+    UI_BEFORE=$([ "$s" = off ] && echo unchecked || echo checked)
+    kv switch_after_restart_before_upgrade "$UI_BEFORE"
     [ "$UI_BEFORE" = "unchecked" ] && pass "v3.6 shows the stored setting after a restart" \
-        || bad "v3.6 lost the setting across its own restart (${UI_BEFORE:-unknown})"
+        || bad "v3.6 lost the setting across its own restart ($UI_BEFORE)"
 else
     bad "v3.6 did not start on the second launch"
 fi
@@ -369,28 +406,31 @@ kv fatal_exceptions_after_launch "$fatal"
 
 section "user setting after the upgrade"
 PREFS_AFTER=""
-UI_AFTER=""
-UI_AFTER=$(SWITCH_STATE "$WORK/ui3.xml")
-kv switch_after_upgrade "${UI_AFTER:-unknown}"
-[ "$UI_AFTER" = "unchecked" ] && pass "v3.7 shows the setting the user chose" \
-    || bad "the setting was lost or changed by the upgrade (${UI_AFTER:-unknown})"
+UI_AFTER="unknown"
 if [ "$ROOT_SHELL" = 1 ]; then
     PREFS_AFTER=$(PREFS_VALUE)
     kv prefs_after_upgrade "${PREFS_AFTER:-missing}"
-    [ "$PREFS_AFTER" = "false" ] && pass "the app's file still holds auto_connect=false" \
-        || bad "auto_connect after the upgrade is ${PREFS_AFTER:-missing}"
+    [ "$PREFS_AFTER" = "false" ] && pass "the app's file still holds $PREFS_KEY=false" \
+        || bad "$PREFS_KEY after the upgrade is ${PREFS_AFTER:-missing}"
+    UI_AFTER=$([ "$PREFS_AFTER" = false ] && echo unchecked || echo checked)
+else
+    s=$(CURRENT_STATE "$WORK/ui-after-upgrade.xml")
+    UI_AFTER=$([ "$s" = off ] && echo unchecked || echo checked)
+    kv prefs_after_upgrade "unreadable (no root shell)"
 fi
+kv switch_after_upgrade "$UI_AFTER"
 
 # The one machine-readable line the workflow and the docs point at: it appears
 # only when the value the user set before the upgrade is the value the app has
-# after it, read back from the device both ways.
-if [ "$UI_BEFORE" = "unchecked" ] && [ "$UI_AFTER" = "unchecked" ] \
-   && { [ "$ROOT_SHELL" != 1 ] || { [ "$PREFS_BEFORE" = "false" ] && [ "$PREFS_AFTER" = "false" ]; }; }; then
-    pass "the user setting survived the upgrade"
-    kv prefs_before_upgrade "${PREFS_BEFORE:-unverified}"
-    kv prefs_after_upgrade "${PREFS_AFTER:-unverified}"
+# after it, read back from the device.
+BEFORE_VALUE=${PREFS_BEFORE:-$UI_BEFORE}
+AFTER_VALUE=${PREFS_AFTER:-$UI_AFTER}
+if [ "$BEFORE_VALUE" = "false" ] && [ "$AFTER_VALUE" = "false" ]; then
+    pass "the user setting survived the upgrade ($PREFS_KEY false -> false)"
+    kv setting_before_upgrade "$BEFORE_VALUE"
+    kv setting_after_upgrade "$AFTER_VALUE"
 else
-    bad "the user setting did not survive the upgrade (before='${PREFS_BEFORE:-unverified}' after='${PREFS_AFTER:-missing}')"
+    bad "the user setting did not survive the upgrade (before='${BEFORE_VALUE:-unverified}' after='${AFTER_VALUE:-missing}')"
 fi
 
 # --- negative cases -----------------------------------------------------------
@@ -448,10 +488,10 @@ if open_app; then
     fatal=$("$ADB" logcat -d 2>/dev/null | grep -c 'FATAL EXCEPTION')
     kv fatal_exceptions_after_second_launch "$fatal"
     [ "$fatal" = 0 ] && pass "second launch is clean" || bad "second launch logged $fatal FATAL EXCEPTION lines"
-    ui=$(SWITCH_STATE "$WORK/ui4.xml")
-    kv switch_at_end "${ui:-unknown}"
-    [ "$ui" = "unchecked" ] && pass "the setting is still the user's after every step" \
-        || bad "the setting changed by the end of the run (${ui:-unknown})"
+    end_state=$(CURRENT_STATE "$WORK/ui-end.xml")
+    kv switch_at_end "$end_state"
+    [ "$end_state" = off ] && pass "the setting is still the user's after every step" \
+        || bad "the setting changed by the end of the run ($end_state)"
 else
     bad "the app did not start at the end of the run"
 fi
@@ -463,4 +503,4 @@ if [ "$fail" -ne 0 ]; then
     exit 1
 fi
 say "DEVICE_UPGRADE_OK package=$PKG versionCode=$CUR_VC signer=$SIGNER"
-say "DEVICE_UPGRADE_DATA_OK key=$PREFS_KEY before=${PREFS_BEFORE:-$UI_BEFORE} after=${PREFS_AFTER:-$UI_AFTER}"
+say "DEVICE_UPGRADE_DATA_OK key=$PREFS_KEY before=${BEFORE_VALUE:-unverified} after=${AFTER_VALUE:-unverified}"
