@@ -1,5 +1,5 @@
 {
-  "url": "https://tmpfiles.org/dl/1796784345.98fc731595261e0d/wXA9ReYVVBDA/source.tar.gz",
-  "sha256": "901c378e6c90435c45a3f143c2f6bec68f09a275f692d69bb1b2c88a636b1a25",
-  "message": "device proof: retry the switch tap and read the setting from the app's file"
+  "url": "https://tmpfiles.org/dl/1796785076.a548d52062e9d49d/wMAlRVYtSc6c/source.tar.gz",
+  "sha256": "d3264bcd51a8e34c21c839a7522c34ba28543a22c4b35d60e08004877db98582",
+  "message": "device proof: retry adb root, quiet animations, fall back to the app's prefs file"
 }
