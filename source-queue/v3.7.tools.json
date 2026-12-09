@@ -1,5 +1,5 @@
 {
-  "url": "https://tmpfiles.org/dl/1796783824.7be19b4d3fd6e209/wqAuRz364KaA/source.tar.gz",
-  "sha256": "dea2ecfa78bae6a1f78bda372d1cd6430b914df005f2d7badfa620a2275aaf06",
-  "message": "device proof: the in-place upgrade must keep the setting the user chose"
+  "url": "https://tmpfiles.org/dl/1796784345.98fc731595261e0d/wXA9ReYVVBDA/source.tar.gz",
+  "sha256": "901c378e6c90435c45a3f143c2f6bec68f09a275f692d69bb1b2c88a636b1a25",
+  "message": "device proof: retry the switch tap and read the setting from the app's file"
 }
