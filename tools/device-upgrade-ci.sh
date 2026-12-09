@@ -146,6 +146,11 @@ if [ "$booted" != 1 ]; then
     tail -40 /tmp/emulator.log | tee -a "$BOOT_LOG"
     exit 1
 fi
+# A headless boot can leave the keyguard up; the app test drives the real UI, so
+# it must be able to see it.
+"$ADB" shell wm dismiss-keyguard > /dev/null 2>&1 || true
+"$ADB" shell input keyevent 82 > /dev/null 2>&1 || true
+
 log "device_sdk=$("$ADB" shell getprop ro.build.version.sdk | tr -d '\r')"
 log "device_model=$("$ADB" shell getprop ro.product.model | tr -d '\r')"
 log "device_qemu=$("$ADB" shell getprop ro.kernel.qemu | tr -d '\r')"
