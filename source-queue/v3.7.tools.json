@@ -1,5 +1,5 @@
 {
-  "url": "https://tmpfiles.org/dl/1796691793.52004c6e1d950c90/wcAgiVitbSC6/source.tar.gz",
-  "sha256": "f2f70ef1cdeef8543439814d8a073d65b60f4bc669787af41ceacb48f1bbaabc",
-  "message": "restore the app module on main and add the on-device install/upgrade test"
+  "url": "https://tmpfiles.org/dl/1796782338.acbdba32440f902d/wSA9R3v0DSe6/source.tar.gz",
+  "sha256": "25320cf2749696061d33493bd651c526f3f10d3cdf16f547608e9af8780ddece",
+  "message": "docs: the published APK installs and upgrades on a running API 34 Android"
 }
