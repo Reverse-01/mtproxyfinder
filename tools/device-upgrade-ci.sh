@@ -147,9 +147,15 @@ if [ "$booted" != 1 ]; then
     exit 1
 fi
 # A headless boot can leave the keyguard up; the app test drives the real UI, so
-# it must be able to see it.
+# it must be able to see it. Animations also stop uiautomator from taking a dump
+# ("could not get idle state"), so they are turned off before the test runs.
 "$ADB" shell wm dismiss-keyguard > /dev/null 2>&1 || true
 "$ADB" shell input keyevent 82 > /dev/null 2>&1 || true
+for scale in window_animation_scale transition_animation_scale animator_duration_scale; do
+    "$ADB" shell settings put global "$scale" 0 > /dev/null 2>&1 || true
+done
+"$ADB" shell svc power stayon true > /dev/null 2>&1 || true
+"$ADB" shell input keyevent 224 > /dev/null 2>&1 || true
 
 log "device_sdk=$("$ADB" shell getprop ro.build.version.sdk | tr -d '\r')"
 log "device_model=$("$ADB" shell getprop ro.product.model | tr -d '\r')"

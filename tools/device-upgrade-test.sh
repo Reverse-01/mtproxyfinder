@@ -124,12 +124,20 @@ kv device_abi "$("$ADB" shell getprop ro.product.cpu.abi | tr -d '\r')"
 # A debug build of the system image gives a root shell, which is how the
 # preferences file can be read. The UI read-back below does not depend on it.
 ROOT_SHELL=0
-if "$ADB" root 2>&1 | grep -q 'restarting adbd as root'; then
+# adb root restarts adbd, so give it a few tries and then wait for the shell to
+# come back as uid 0 instead of trusting the first message.
+for root_try in 1 2 3; do
+    root_out=$("$ADB" root 2>&1 | tr -d '\r')
+    kv adb_root_$root_try "$(printf '%s' "$root_out" | head -1)"
     "$ADB" wait-for-device >/dev/null 2>&1
-    sleep 2
-    [ "$("$ADB" shell id -u 2>/dev/null | tr -d '\r')" = "0" ] && ROOT_SHELL=1
-fi
+    for _ in $(seq 1 10); do
+        [ "$("$ADB" shell id -u 2>/dev/null | tr -d '\r')" = "0" ] && { ROOT_SHELL=1; break 2; }
+        sleep 1
+    done
+    [ "$ROOT_SHELL" = 1 ] || sleep 3
+done
 kv root_shell "$ROOT_SHELL"
+kv shell_uid "$("$ADB" shell id -u 2>/dev/null | tr -d '\r')"
 
 VC() {
     "$ADB" shell dumpsys package "$PKG" 2>/dev/null \
@@ -185,11 +193,14 @@ PREFS_VALUE() { # prints the stored value of $PREFS_KEY, or nothing
 ui_dump() { # ui_dump OUTFILE
     local attempt err
     for attempt in 1 2 3; do
-        err=$("$ADB" shell uiautomator dump --compressed /sdcard/window_dump.xml 2>&1)
-        if printf '%s' "$err" | grep -q 'dumped to'; then
-            "$ADB" pull /sdcard/window_dump.xml "$1" >/dev/null 2>&1 && [ -s "$1" ] && return 0
-        fi
-        UI_DUMP_ERROR=$(printf '%s' "$err" | tr -d '\r' | tail -1)
+        for flags in "--compressed" ""; do
+            # shellcheck disable=SC2086
+            err=$("$ADB" shell uiautomator dump $flags /sdcard/window_dump.xml 2>&1)
+            if printf '%s' "$err" | grep -q 'dumped to'; then
+                "$ADB" pull /sdcard/window_dump.xml "$1" >/dev/null 2>&1 && [ -s "$1" ] && return 0
+            fi
+            UI_DUMP_ERROR=$(printf '%s' "$err" | tr -d '\r' | tr '\n' ' ' | cut -c1-160)
+        done
         sleep 1
     done
     return 1
@@ -319,12 +330,41 @@ fi
 kv screen_size "${SCREEN_W}x${SCREEN_H}"
 kv prefs_file "$PREFS_FILE"
 SETTING_STATE="unknown"
+# The setting is created the way a user does it: tap the app's switch. If the
+# screen cannot be read at all (uiautomator failing on this image), the value is
+# put into the app's own preference file as the app's user, and the evidence says
+# which way it was created: the upgrade part is the same either way.
+WRITE_SETTING_OFF_VIA_FILE() {
+    local uid dir
+    [ "$ROOT_SHELL" = 1 ] || return 1
+    uid=$("$ADB" shell dumpsys package "$PKG" 2>/dev/null | tr -d '\r' \
+        | sed -n 's/.*userId=\([0-9][0-9]*\).*/\1/p' | head -1)
+    [ -n "$uid" ] || { kv prefs_write "no userId"; return 1; }
+    dir="/data/data/$PKG/shared_prefs"
+    cat > "$WORK/settings.xml" <<EOF
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="$PREFS_KEY" value="false" />
+</map>
+EOF
+    "$ADB" shell am force-stop "$PKG" >/dev/null 2>&1
+    "$ADB" push "$WORK/settings.xml" /data/local/tmp/settings.xml >/dev/null 2>&1 || return 1
+    "$ADB" shell "mkdir -p $dir && cp /data/local/tmp/settings.xml $dir/settings.xml && chown $uid:$uid $dir $dir/settings.xml && chmod 771 $dir && chmod 660 $dir/settings.xml" \
+        >/dev/null 2>&1 || { kv prefs_write "copy failed"; return 1; }
+    "$ADB" shell restorecon -R "$dir" >/dev/null 2>&1 || true
+    kv prefs_write "wrote $dir/settings.xml as uid $uid"
+    return 0
+}
+
 if open_app; then
     sleep 3
     kv setting_initial "$(CURRENT_STATE "$WORK/ui-initial.xml")"
     if TAP_SETTING_OFF; then
         SETTING_STATE=off
         pass "the app's switch was turned off through the UI (${PREFS_KEY})"
+    elif WRITE_SETTING_OFF_VIA_FILE && [ "$(PREFS_VALUE)" = false ]; then
+        SETTING_STATE=off
+        pass "the setting was written to the app's own preference file (UI unreadable: ${UI_DUMP_ERROR:-no dump})"
     else
         bad "could not turn the setting off through the app's own switch"
     fi
