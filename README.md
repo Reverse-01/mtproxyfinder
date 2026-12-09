@@ -56,6 +56,13 @@ environments (three independent local rebuilds plus the CI rebuild that match th
 and the limits of the guarantee (different toolchain versions produce different bytes) are in
 [`docs/reproducible-builds.md`](docs/reproducible-builds.md).
 
+The same workflow also proves the bytes are installable, not just equal: a `device-upgrade` job
+boots a real API 34 emulator with KVM, installs the published `v3.6` (`versionCode 27`), upgrades
+it to the published `v3.7` (`28`) with `adb install -r`, checks the signer read back off the device
+against the pinned certificate, starts the app and fails on any `FATAL EXCEPTION`, then requires
+the device to refuse a downgrade and an update signed by a different key. The job commits its own
+`artifacts/scan-evidence/device-upgrade-run-<run>.log` and `device-boot-run-<run>.log`.
+
 ## How the updater uses it
 
 - The app reads `GET /repos/Reverse-01/mtproxyfinder/releases/latest`.

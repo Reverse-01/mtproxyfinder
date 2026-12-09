@@ -145,6 +145,44 @@ tools/restore-channel-keystore.sh          # writes ~/.android/debug.keystore
 tools/rebuild-compare.sh --tag v3.7 --pins tools/reproducible-pins.txt
 ```
 
+## The published APK installs and upgrades on a real Android runtime
+
+Bytes that match are not yet an update path. The workflow's `device-upgrade`
+job boots a real Android system and does what a user does:
+
+1. it downloads the published `v3.6` and `v3.7` assets and checks both against
+their release digests before touching the device;
+2. it installs `v3.6` with `adb install` and reads the `versionCode` back from
+the device (`27`);
+3. it installs `v3.7` over it with `adb install -r` — an upgrade, not a clean
+install — and reads back `versionCode 28`, the package name, and the
+certificate of the APK pulled off the device (`apksigner verify --print-certs`),
+which must be the pinned `262081e4…`;
+4. it starts `app.mtproxyfinder/.MainActivity`, requires `Status: ok`, a resumed
+activity and a live process, and fails if the crash buffer has an entry or
+logcat has a `FATAL EXCEPTION`;
+5. it checks two negative cases: reinstalling `v3.6` must fail with
+`INSTALL_FAILED_VERSION_DOWNGRADE`, and a copy of `v3.7` re-signed with a fresh
+key must fail with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`; the installed app must
+still be `v3.7` with the pinned certificate after both attempts.
+
+The system is an API 34 (`android-34;google_apis;x86_64`) emulator started with
+`-accel on` under KVM. `tools/device-upgrade-ci.sh` prepares it and runs
+`tools/device-upgrade-test.sh`; the preparation is in a script, not in the
+workflow, because the hosted image needed four fixes that are easy to see in one
+file: `/dev/kvm` is `root:kvm 0660` and the job user is not always in that group
+(the script opens it), the emulator binary links against `libpulse` and the
+usual X/NSS libraries that `ubuntu-26.04` does not ship, `sdkmanager` can leave
+a truncated package behind (packages are installed with retries and a cleaned
+cache), and `avdmanager` writes the AVD outside `$HOME/.android/avd` unless it is
+given `-p` (so it is, and the emulator gets the same `ANDROID_AVD_HOME`).
+
+The job commits its own evidence: `artifacts/scan-evidence/device-boot-run-<run>.log`
+(device, boot time, KVM check) and `device-upgrade-run-<run>.log` (every install
+result, the `versionCode`, the signer read off the device, the launch result,
+the two refused updates). A run that fails still commits whatever it wrote, so
+the reason is in the repository and not only in a log that needs admin rights.
+
 ## Scope of the guarantee
 
 Proven in this pass, with logs in `artifacts/scan-evidence/`:
@@ -169,7 +207,12 @@ Proven in this pass, with logs in `artifacts/scan-evidence/`:
 - a clean GitHub Actions runner (`ubuntu-latest`, no cached build state) rebuilds
   the published asset to the same digest from the pinned JDK archive and the
   committed keystore; the run and its job steps are recorded under
-  `artifacts/scan-evidence/`.
+  `artifacts/scan-evidence/`;
+- the same runner installs a real API 34 Android system: the published `v3.6`
+  installs as `versionCode 27`, the published `v3.7` upgrades it to `28` with
+  `adb install -r`, the app starts with no `FATAL EXCEPTION`, and both a
+  downgrade and an update signed by another key are refused — see
+  `artifacts/scan-evidence/device-upgrade-run-*.log`.
 
 Not guaranteed:
 
