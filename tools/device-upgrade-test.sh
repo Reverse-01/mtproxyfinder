@@ -225,7 +225,7 @@ ui_dump() { # ui_dump OUTFILE
         printf '%s' "$out" | sed -n '/<\?xml/,$p' > "$1"
         [ -s "$1" ] && return 0
     fi
-    for attempt in 1 2 3; do
+    for attempt in 1 2 3 4 5; do
         for flags in "" "--compressed"; do
             # shellcheck disable=SC2086
             err=$("$ADB" shell uiautomator dump $flags /sdcard/window_dump.xml 2>&1)
@@ -442,12 +442,40 @@ fi
 # again, so root goes away for this check.
 drop_root
 if open_app; then
-    sleep 3
-    s=$(CURRENT_STATE "$WORK/ui-before-restart.xml")
-    UI_BEFORE=$([ "$s" = off ] && echo unchecked || echo checked)
+    # The activity reads the preference in onCreate, but the screen is only
+    # useful once it is idle; poll instead of trusting the first frame. If the
+    # switch still reads on, the app's own file says whether it was reset.
+    sleep 6
+    restart_state=unknown
+    for rd in 1 2 3 4; do
+        restart_state=$(SWITCH_STATE "$WORK/ui-before-restart-$rd.xml" 2>/dev/null)
+        case "$restart_state" in
+            checked) restart_state=on ;;
+            unchecked) restart_state=off ;;
+            *) restart_state=unknown ;;
+        esac
+        kv ui_restart_$rd "$restart_state"
+        [ "$restart_state" = off ] && break
+        sleep 3
+    done
+    UI_BEFORE=$([ "$restart_state" = off ] && echo unchecked || echo checked)
     kv switch_after_restart_before_upgrade "$UI_BEFORE"
-    [ "$UI_BEFORE" = "unchecked" ] && pass "v3.6 shows the stored setting after a restart" \
-        || bad "v3.6 lost the setting across its own restart ($UI_BEFORE)"
+    if [ "$UI_BEFORE" = "unchecked" ]; then
+        pass "v3.6 shows the stored setting after a restart"
+    else
+        if ensure_root; then
+            prefs_restart=$(PREFS_VALUE)
+            kv prefs_after_restart "${prefs_restart:-missing}"
+            if [ "$prefs_restart" = false ]; then
+                bad "the screen showed the switch on after a restart while the file held false (UI read, not data loss)"
+            else
+                bad "the app reset $PREFS_KEY itself across a restart (file now ${prefs_restart:-missing})"
+            fi
+            drop_root
+        else
+            bad "v3.6 lost the setting across its own restart ($UI_BEFORE)"
+        fi
+    fi
 else
     bad "v3.6 did not start on the second launch"
 fi
@@ -496,6 +524,8 @@ fatal=$("$ADB" logcat -d 2>/dev/null | grep -c 'FATAL EXCEPTION')
 kv fatal_exceptions_after_launch "$fatal"
 [ "$fatal" = 0 ] && pass "no FATAL EXCEPTION in logcat" || bad "logcat has $fatal FATAL EXCEPTION lines"
 
+# The screen is the first reader here; let the freshly installed app settle.
+sleep 4
 section "user setting after the upgrade"
 PREFS_AFTER=""
 UI_AFTER="unknown"
