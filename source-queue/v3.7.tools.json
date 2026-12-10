@@ -1,5 +1,5 @@
 {
-  "url": "https://tmpfiles.org/dl/1796868212.d884241310fd072c/wSAkId3lTHzs/source.tar.gz",
-  "sha256": "49f8159797c28df2c8ab889d608a834878b8a1f59141d2504ed3b82225fff603",
-  "message": "device proof: patient first dump, read the switch from the UI at the end, docs updated"
+  "url": "https://tmpfiles.org/dl/1796868572.dd271426c745a6df/wuArIR3s1Fpc/source.tar.gz",
+  "sha256": "ee90404eb2ad71fae13dc9cec5892c081c158fcbfc6fe8d6c61a524d062245b1",
+  "message": "device proof: read the UI hierarchy through exec-out /dev/tty"
 }
