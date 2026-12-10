@@ -192,7 +192,15 @@ PREFS_VALUE() { # prints the stored value of $PREFS_KEY, or nothing
 # uiautomator refuses to dump while the screen is not idle (an animation or a
 # spinner is enough), so a dump is retried instead of taken once.
 ui_dump() { # ui_dump OUTFILE
-    local attempt err
+    local attempt err dump_text out
+    # On some images the dump command prints nothing at all to a normal shell
+    # pipe; writing the hierarchy to /dev/tty and reading exec-out stdout does
+    # give the XML.
+    if out=$("$ADB" exec-out uiautomator dump /dev/tty 2>/dev/null) \
+       && printf '%s' "$out" | grep -q '<hierarchy'; then
+        printf '%s' "$out" | sed -n '/<\?xml/,$p' > "$1"
+        [ -s "$1" ] && return 0
+    fi
     for attempt in 1 2 3; do
         for flags in "" "--compressed"; do
             # shellcheck disable=SC2086
