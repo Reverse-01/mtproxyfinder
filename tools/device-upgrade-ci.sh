@@ -58,24 +58,42 @@ fi
 log "kvm_ok=1"
 
 # --- 2. Libraries the emulator links against ----------------------------------
+EMU_LIBS="libpulse.so.0 libnss3.so libX11.so.6 libXcomposite.so.1 libXcursor.so.1"
 need_apt=0
-for lib in libpulse.so.0 libnss3.so libX11.so.6 libXcomposite.so.1 libXcursor.so.1; do
+for lib in $EMU_LIBS; do
     if ! ldconfig -p 2>/dev/null | grep -q "$lib"; then
         log "missing_lib=$lib"
         need_apt=1
     fi
 done
 if [ "$need_apt" = 1 ]; then
-    sudo apt-get update -qq > /tmp/apt.log 2>&1 || true
-    # libasound2 is libasound2t64 on 24.04+, so try both without failing the step.
-    sudo apt-get install -y -qq --no-install-recommends \
-        libpulse0 libnss3 libx11-6 libx11-xcb1 libxcb1 libxcomposite1 \
-        libxcursor1 libxi6 libxtst6 libxrandr2 libxdamage1 libxfixes3 libgl1 \
-        libfontconfig1 libfreetype6 libdbus-1-3 >> /tmp/apt.log 2>&1 || true
-    sudo apt-get install -y -qq --no-install-recommends libasound2t64 >> /tmp/apt.log 2>&1 \
-        || sudo apt-get install -y -qq --no-install-recommends libasound2 >> /tmp/apt.log 2>&1 \
-        || true
-    log "apt_libs_installed=1"
+    # The first install can miss the package (for example libasound2 vs
+    # libasound2t64); retry the install and re-check until all are there or
+    # the attempts are used up.
+    apt_attempt=0
+    while [ "$need_apt" = 1 ] && [ "$apt_attempt" -lt 3 ]; do
+        apt_attempt=$((apt_attempt + 1))
+        log "apt_attempt=$apt_attempt"
+        sudo apt-get update -qq > /tmp/apt.log 2>&1 || true
+        sudo apt-get install -y -qq --no-install-recommends \
+            libpulse0 libnss3 libx11-6 libx11-xcb1 libxcb1 libxcomposite1 \
+            libxcursor1 libxi6 libxtst6 libxrandr2 libxdamage1 libxfixes3 libgl1 \
+            libfontconfig1 libfreetype6 libdbus-1-3 >> /tmp/apt.log 2>&1 || true
+        sudo apt-get install -y -qq --no-install-recommends libasound2t64 >> /tmp/apt.log 2>&1 \
+            || sudo apt-get install -y -qq --no-install-recommends libasound2 >> /tmp/apt.log 2>&1 || true
+        tee /tmp/apt.log >> "$BOOT_LOG" 2>&1 || true
+        for lib in $EMU_LIBS; do
+            if ! ldconfig -p 2>/dev/null | grep -q "$lib"; then
+                log "missing_lib_after_apt=$lib"
+                need_apt=1
+            fi
+        done
+    done
+    if [ "$need_apt" = 1 ]; then
+        log "apt_failed: libpulse.so.0 and friends are still missing"
+    else
+        log "apt_libs_installed=1"
+    fi
 fi
 
 # --- 3. SDK packages, retried -------------------------------------------------
