@@ -161,7 +161,17 @@ which must be the pinned `262081e4…`;
 4. it starts `app.mtproxyfinder/.MainActivity`, requires `Status: ok`, a resumed
 activity and a live process, and fails if the crash buffer has an entry or
 logcat has a `FATAL EXCEPTION`;
-5. it checks two negative cases: reinstalling `v3.6` must fail with
+5. it makes a setting the way a user does — the app's "auto connect" switch,
+stored in its `SharedPreferences` file `settings.xml` under `auto_connect` —
+reads that value back from the app's own file (and from the screen after a
+restart with `v3.6` still installed), and then requires the same value after the
+upgrade; the evidence prints `prefs_before_upgrade=` and `prefs_after_upgrade=`
+and ends with `DEVICE_UPGRADE_DATA_OK key=auto_connect before=false after=false`
+only when both match. If the screen cannot be read on the image, the value is
+written into the app's own preference file as the app's user and the evidence
+says so (`setting was written to the app's own preference file`), so nothing is
+claimed that was not observed;
+6. it checks two negative cases: reinstalling `v3.6` must fail with
 `INSTALL_FAILED_VERSION_DOWNGRADE`, and a copy of `v3.7` re-signed with a fresh
 key must fail with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`; the installed app must
 still be `v3.7` with the pinned certificate after both attempts.
@@ -179,9 +189,12 @@ given `-p` (so it is, and the emulator gets the same `ANDROID_AVD_HOME`).
 
 The job commits its own evidence: `artifacts/scan-evidence/device-boot-run-<run>.log`
 (device, boot time, KVM check) and `device-upgrade-run-<run>.log` (every install
-result, the `versionCode`, the signer read off the device, the launch result,
-the two refused updates). A run that fails still commits whatever it wrote, so
-the reason is in the repository and not only in a log that needs admin rights.
+result, the `versionCode`, the signer read off the device, the stored setting
+before and after the upgrade, the launch result, the two refused updates). A run
+that fails still commits whatever it wrote, so the reason is in the repository
+and not only in a log that needs admin rights. `v3.7` stores the setting exactly
+where `v3.6` did (`settings` / `auto_connect`, no schema change), so no migration
+code is needed for this step; the test would fail if a later release moved it.
 
 ## Scope of the guarantee
 

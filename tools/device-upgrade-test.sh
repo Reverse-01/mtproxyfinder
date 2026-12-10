@@ -201,7 +201,8 @@ ui_dump() { # ui_dump OUTFILE
             if printf '%s' "$err" | grep -q 'dumped to'; then
                 "$ADB" pull /sdcard/window_dump.xml "$1" >/dev/null 2>&1 && [ -s "$1" ] && return 0
             fi
-            UI_DUMP_ERROR="rc=$dump_rc out=$(printf '%s' "$err" | tr -d '\r' | tr '\n' ' ' | cut -c1-140)"
+            dump_text=$(printf '%s' "$err" | tr -d '\r' | tr '\n' ' ' | cut -c1-140)
+            UI_DUMP_ERROR="rc=$dump_rc out=${dump_text:-empty}"
         done
         sleep 1
     done
@@ -289,7 +290,7 @@ CURRENT_STATE() { # CURRENT_STATE DUMP_HINT -> off|on|unknown
 # fling still moving the list, for example) is retried instead of trusted.
 TAP_SETTING_OFF() {
     local attempt info checked x y
-    for attempt in 1 2 3 4; do
+    for attempt in 1 2 3 4 5; do
         [ "$(CURRENT_STATE)" = off ] && return 0
         info=$(ui_dump "$WORK/ui-$attempt.xml" && SWITCH_INFO "$WORK/ui-$attempt.xml")
         if [ -z "$info" ]; then
@@ -362,7 +363,9 @@ EOF
 }
 
 if open_app; then
-    sleep 3
+    # uiautomator needs an idle screen; the activity is still laying out and
+    # checking for updates right after launch, so give it more time here.
+    sleep 6
     kv setting_initial "$(CURRENT_STATE "$WORK/ui-initial.xml")"
     if TAP_SETTING_OFF; then
         SETTING_STATE=off
@@ -533,7 +536,12 @@ if open_app; then
     fatal=$("$ADB" logcat -d 2>/dev/null | grep -c 'FATAL EXCEPTION')
     kv fatal_exceptions_after_second_launch "$fatal"
     [ "$fatal" = 0 ] && pass "second launch is clean" || bad "second launch logged $fatal FATAL EXCEPTION lines"
-    end_state=$(CURRENT_STATE "$WORK/ui-end.xml")
+    end_state=$(SWITCH_STATE "$WORK/ui-end.xml" 2>/dev/null)
+    case "$end_state" in
+        checked) end_state=on ;;
+        unchecked) end_state=off ;;
+        *) end_state=$(CURRENT_STATE "$WORK/ui-end.xml") ;;
+    esac
     kv switch_at_end "$end_state"
     if [ "$end_state" = off ] || { [ "$end_state" = unknown ] && [ "$(PREFS_VALUE)" = false ]; }; then
         pass "the setting is still the user's after every step"

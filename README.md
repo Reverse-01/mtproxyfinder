@@ -60,8 +60,12 @@ The same workflow also proves the bytes are installable, not just equal: a `devi
 boots a real API 34 emulator with KVM, installs the published `v3.6` (`versionCode 27`), upgrades
 it to the published `v3.7` (`28`) with `adb install -r`, checks the signer read back off the device
 against the pinned certificate, starts the app and fails on any `FATAL EXCEPTION`, then requires
-the device to refuse a downgrade and an update signed by a different key. The job commits its own
-`artifacts/scan-evidence/device-upgrade-run-<run>.log` and `device-boot-run-<run>.log`.
+the device to refuse a downgrade and an update signed by a different key. It also proves the upgrade
+keeps the user's own settings: it sets the app's "auto connect" preference, reads it back from the
+app's `SharedPreferences` file, upgrades, and reads it again — the evidence ends with
+`DEVICE_UPGRADE_DATA_OK key=auto_connect before=false after=false` only when both match. The job
+commits its own `artifacts/scan-evidence/device-upgrade-run-<run>.log` and
+`device-boot-run-<run>.log`.
 
 ## How the updater uses it
 
