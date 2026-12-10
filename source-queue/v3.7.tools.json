@@ -1,5 +1,5 @@
 {
-  "url": "https://tmpfiles.org/dl/1796867827.0e009a991d7e1c89/waArIev1pCRa/source.tar.gz",
-  "sha256": "aca6e1c98f2a18e4d5c0dc192b14b4d5beabd999a42b70e4416a25d3a097f123",
-  "message": "device proof: take the app uid from its data directory and log the dump error"
+  "url": "https://tmpfiles.org/dl/1796868212.d884241310fd072c/wSAkId3lTHzs/source.tar.gz",
+  "sha256": "49f8159797c28df2c8ab889d608a834878b8a1f59141d2504ed3b82225fff603",
+  "message": "device proof: patient first dump, read the switch from the UI at the end, docs updated"
 }
