@@ -1,5 +1,5 @@
 {
-  "url": "https://tmpfiles.org/dl/1796871116.7a7915f64324e55c/wFAhIV1KvizN/source.tar.gz",
-  "sha256": "76c2e00b4aa36aaee2c8fed4482f8bb4f939925048a455a685149353fbd95a93",
-  "message": "device proof: diagnose the restart screen and retry the dump"
+  "url": "https://tmpfiles.org/dl/1796871877.b4807d966b062ec3/wLAvImu56KSh/source.tar.gz",
+  "sha256": "cf78156358dc681faf4b5bc7dbf234e978d1c641a9135ad8f5d16feda950ddd5",
+  "message": "ci: retry the emulator library install and record the apt output"
 }
