@@ -24,9 +24,9 @@
 # Usage: tools/device-upgrade-test.sh [EVIDENCE_DIR]
 #   Needs adb on PATH (or under $ANDROID_HOME/platform-tools), a booted device,
 #   build-tools (apksigner, zipalign) and keytool for the signature cases.
-#   The debug root shell is used to read the app's private preference file; on a
-#   device that refuses `adb root` the test still reads the setting back from
-#   the UI after a restart, and says so.
+#   The UI phase runs first, as the normal shell user, because `adb root` makes
+#   uiautomator return an empty dump on this image. Root is taken only to read
+#   the app's private preference file, and dropped again for the UI checks.
 #
 # Exit status 0 only when every check above passed.
 set -uo pipefail
@@ -122,21 +122,45 @@ kv device_qemu "$("$ADB" shell getprop ro.kernel.qemu | tr -d '\r')"
 kv device_abi "$("$ADB" shell getprop ro.product.cpu.abi | tr -d '\r')"
 kv uiautomator "$("$ADB" shell command -v uiautomator 2>&1 | tr -d '\r')"
 
-# A debug build of the system image gives a root shell, which is how the
-# preferences file can be read. The UI read-back below does not depend on it.
+# The UI phase runs as the normal shell user and comes first. `adb root`
+# restarts adbd as uid 0; on this image uiautomator then returns an empty dump
+# for every call, so the switch is read and tapped before root is taken and root
+# is used only to read the app's private preference file.
 ROOT_SHELL=0
-# adb root restarts adbd, so give it a few tries and then wait for the shell to
-# come back as uid 0 instead of trusting the first message.
-for root_try in 1 2 3; do
-    root_out=$("$ADB" root 2>&1 | tr -d '\r')
-    kv adb_root_$root_try "$(printf '%s' "$root_out" | head -1)"
+ensure_root() {
+    [ "$ROOT_SHELL" = 1 ] && return 0
+    local root_try root_out
+    for root_try in 1 2 3; do
+        root_out=$("$ADB" root 2>&1 | tr -d '\r')
+        kv adb_root_$root_try "$(printf '%s' "$root_out" | head -1)"
+        "$ADB" wait-for-device >/dev/null 2>&1
+        for _ in $(seq 1 10); do
+            if [ "$("$ADB" shell id -u 2>/dev/null | tr -d '\r')" = "0" ]; then
+                ROOT_SHELL=1
+                kv root_shell 1
+                kv shell_uid 0
+                return 0
+            fi
+            sleep 1
+        done
+        sleep 3
+    done
+    kv root_shell 0
+    kv shell_uid "$("$ADB" shell id -u 2>/dev/null | tr -d '\r')"
+    return 1
+}
+# Back to the normal shell user for the UI, which uiautomator needs.
+drop_root() {
+    [ "$ROOT_SHELL" = 1 ] || return 0
+    "$ADB" unroot >/dev/null 2>&1
     "$ADB" wait-for-device >/dev/null 2>&1
     for _ in $(seq 1 10); do
-        [ "$("$ADB" shell id -u 2>/dev/null | tr -d '\r')" = "0" ] && { ROOT_SHELL=1; break 2; }
+        [ "$("$ADB" shell id -u 2>/dev/null | tr -d '\r')" != "0" ] && break
         sleep 1
     done
-    [ "$ROOT_SHELL" = 1 ] || sleep 3
-done
+    ROOT_SHELL=0
+    kv unroot_shell_uid "$("$ADB" shell id -u 2>/dev/null | tr -d '\r')"
+}
 kv root_shell "$ROOT_SHELL"
 kv shell_uid "$("$ADB" shell id -u 2>/dev/null | tr -d '\r')"
 
@@ -370,27 +394,37 @@ EOF
     return 0
 }
 
+SETTING_VIA="none"
+UI_WORKS=0
 if open_app; then
     # uiautomator needs an idle screen; the activity is still laying out and
     # checking for updates right after launch, so give it more time here.
     sleep 6
-    kv setting_initial "$(CURRENT_STATE "$WORK/ui-initial.xml")"
+    initial=$(SWITCH_STATE "$WORK/ui-initial.xml" 2>/dev/null)
+    [ -n "${initial:-}" ] && UI_WORKS=1
+    kv setting_initial "${initial:-unknown}"
     if TAP_SETTING_OFF; then
         SETTING_STATE=off
+        SETTING_VIA=ui
         pass "the app's switch was turned off through the UI (${PREFS_KEY})"
-    elif WRITE_SETTING_OFF_VIA_FILE && [ "$(PREFS_VALUE)" = false ]; then
+    elif { ensure_root && WRITE_SETTING_OFF_VIA_FILE; } && [ "$(PREFS_VALUE)" = false ]; then
         SETTING_STATE=off
-        pass "the setting was written to the app's own preference file (UI unreadable: ${UI_DUMP_ERROR:-no dump})"
+        SETTING_VIA=prefs-file
+        say "NOTE  the UI could not be used (${UI_DUMP_ERROR:-no dump}); the setting was written to the app's own preference file instead"
     else
         bad "could not turn the setting off through the app's own switch"
     fi
 else
     bad "v3.6 did not start"
 fi
+kv setting_created_via "$SETTING_VIA"
+kv ui_dump_available "$UI_WORKS"
+[ "$SETTING_VIA" = ui ] && pass "the setting was created by a user action on the app's screen" \
+    || say "NOTE  the setting was created without the screen: $SETTING_VIA"
 
 # The preference is written with apply(); prove the value reached the file before
-# anything else depends on it.
-if [ "$ROOT_SHELL" = 1 ]; then
+# anything else depends on it. This is the first step that needs root.
+if ensure_root; then
     for _ in $(seq 1 10); do
         PREFS_BEFORE=$(PREFS_VALUE)
         [ -n "$PREFS_BEFORE" ] && break
@@ -404,7 +438,9 @@ else
 fi
 
 # A full restart with v3.6 still installed: the value must come back, before any
-# upgrade is involved.
+# upgrade is involved. Reading it from the screen needs the normal shell user
+# again, so root goes away for this check.
+drop_root
 if open_app; then
     sleep 3
     s=$(CURRENT_STATE "$WORK/ui-before-restart.xml")
@@ -463,30 +499,41 @@ kv fatal_exceptions_after_launch "$fatal"
 section "user setting after the upgrade"
 PREFS_AFTER=""
 UI_AFTER="unknown"
-if [ "$ROOT_SHELL" = 1 ]; then
+# The screen is read first, while adbd is still the normal shell user.
+ui_after_state=$(SWITCH_STATE "$WORK/ui-after-upgrade.xml" 2>/dev/null)
+case "$ui_after_state" in
+    checked) UI_AFTER=checked ;;
+    unchecked) UI_AFTER=unchecked ;;
+esac
+kv switch_after_upgrade "$UI_AFTER"
+if [ "$UI_AFTER" = unchecked ]; then
+    pass "the app's screen shows the setting still off after the upgrade"
+elif [ "$UI_AFTER" = checked ]; then
+    bad "the app's screen shows the setting back on after the upgrade"
+fi
+if ensure_root; then
     PREFS_AFTER=$(PREFS_VALUE)
     kv prefs_after_upgrade "${PREFS_AFTER:-missing}"
     [ "$PREFS_AFTER" = "false" ] && pass "the app's file still holds $PREFS_KEY=false" \
         || bad "$PREFS_KEY after the upgrade is ${PREFS_AFTER:-missing}"
-    UI_AFTER=$([ "$PREFS_AFTER" = false ] && echo unchecked || echo checked)
 else
-    s=$(CURRENT_STATE "$WORK/ui-after-upgrade.xml")
-    UI_AFTER=$([ "$s" = off ] && echo unchecked || echo checked)
     kv prefs_after_upgrade "unreadable (no root shell)"
 fi
-kv switch_after_upgrade "$UI_AFTER"
 
 # The one machine-readable line the workflow and the docs point at: it appears
 # only when the value the user set before the upgrade is the value the app has
 # after it, read back from the device.
 BEFORE_VALUE=${PREFS_BEFORE:-$UI_BEFORE}
 AFTER_VALUE=${PREFS_AFTER:-$UI_AFTER}
-if [ "$BEFORE_VALUE" = "false" ] && [ "$AFTER_VALUE" = "false" ]; then
+kv setting_before_upgrade_file "${PREFS_BEFORE:-missing}"
+kv setting_after_upgrade_file "${PREFS_AFTER:-missing}"
+if [ "$BEFORE_VALUE" = "false" ] && [ "$AFTER_VALUE" = "false" ] \
+   && { [ "$UI_AFTER" = unchecked ] || [ "$UI_WORKS" = 0 ]; }; then
     pass "the user setting survived the upgrade ($PREFS_KEY false -> false)"
     kv setting_before_upgrade "$BEFORE_VALUE"
     kv setting_after_upgrade "$AFTER_VALUE"
 else
-    bad "the user setting did not survive the upgrade (before='${BEFORE_VALUE:-unverified}' after='${AFTER_VALUE:-missing}')"
+    bad "the user setting did not survive the upgrade (before='${BEFORE_VALUE:-unverified}' after='${AFTER_VALUE:-missing}' ui_after='$UI_AFTER')"
 fi
 
 # --- negative cases -----------------------------------------------------------
@@ -535,6 +582,8 @@ else
 fi
 
 section "final state"
+# The last screen read needs the normal shell user again.
+drop_root
 got=$(VC)
 kv final_version_code "${got:-none}"
 [ "$got" = "$CUR_VC" ] && pass "device still reports versionCode $CUR_VC" \
