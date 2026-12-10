@@ -1,0 +1,12 @@
+run=48459310846 head=7f12e846c4517a2c47a794e68483f815fb538470
+sdk=/usr/local/lib/android/sdk
+kvm_not_writable=1
+crw-rw---- 1 root kvm 10, 232 Dec 10 02:47 /dev/kvm
+uid=1001(runner) gid=1001(runner) groups=1001(runner),4(adm),100(users),111(docker),999(systemd-journal)
+kvm_ok=1
+missing_lib=libpulse.so.0
+apt_libs_installed=1
+sdkmanager_ok=platform-tools emulator build-tools;35.0.0 platforms;android-34 system-images;android-34;google_apis;x86_64 attempt=1
+--- emulator
+/usr/local/lib/android/sdk/emulator/qemu/linux-x86_64/qemu-system-x86_64: error while loading shared libraries: libpulse.so.0: cannot open shared object file: No such file or directory
+FAIL  emulator binary does not run
