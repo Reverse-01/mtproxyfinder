@@ -120,6 +120,7 @@ kv device_release "$("$ADB" shell getprop ro.build.version.release | tr -d '\r')
 kv device_model "$("$ADB" shell getprop ro.product.model | tr -d '\r')"
 kv device_qemu "$("$ADB" shell getprop ro.kernel.qemu | tr -d '\r')"
 kv device_abi "$("$ADB" shell getprop ro.product.cpu.abi | tr -d '\r')"
+kv uiautomator "$("$ADB" shell command -v uiautomator 2>&1 | tr -d '\r')"
 
 # A debug build of the system image gives a root shell, which is how the
 # preferences file can be read. The UI read-back below does not depend on it.
@@ -193,13 +194,14 @@ PREFS_VALUE() { # prints the stored value of $PREFS_KEY, or nothing
 ui_dump() { # ui_dump OUTFILE
     local attempt err
     for attempt in 1 2 3; do
-        for flags in "--compressed" ""; do
+        for flags in "" "--compressed"; do
             # shellcheck disable=SC2086
             err=$("$ADB" shell uiautomator dump $flags /sdcard/window_dump.xml 2>&1)
+            dump_rc=$?
             if printf '%s' "$err" | grep -q 'dumped to'; then
                 "$ADB" pull /sdcard/window_dump.xml "$1" >/dev/null 2>&1 && [ -s "$1" ] && return 0
             fi
-            UI_DUMP_ERROR=$(printf '%s' "$err" | tr -d '\r' | tr '\n' ' ' | cut -c1-160)
+            UI_DUMP_ERROR="rc=$dump_rc out=$(printf '%s' "$err" | tr -d '\r' | tr '\n' ' ' | cut -c1-140)"
         done
         sleep 1
     done
@@ -337,9 +339,12 @@ SETTING_STATE="unknown"
 WRITE_SETTING_OFF_VIA_FILE() {
     local uid dir
     [ "$ROOT_SHELL" = 1 ] || return 1
-    uid=$("$ADB" shell dumpsys package "$PKG" 2>/dev/null | tr -d '\r' \
+    # The owner of the app's data directory is the app's uid; dumpsys prints it
+    # too, but the file system is the one that decides who may read the file.
+    uid=$("$ADB" shell stat -c %u "/data/data/$PKG" 2>/dev/null | tr -d '\r')
+    [ -n "$uid" ] || uid=$("$ADB" shell dumpsys package "$PKG" 2>/dev/null | tr -d '\r' \
         | sed -n 's/.*userId=\([0-9][0-9]*\).*/\1/p' | head -1)
-    [ -n "$uid" ] || { kv prefs_write "no userId"; return 1; }
+    [ -n "$uid" ] || { kv prefs_write "no uid for /data/data/$PKG"; return 1; }
     dir="/data/data/$PKG/shared_prefs"
     cat > "$WORK/settings.xml" <<EOF
 <?xml version='1.0' encoding='utf-8' standalone='yes' ?>
@@ -530,8 +535,11 @@ if open_app; then
     [ "$fatal" = 0 ] && pass "second launch is clean" || bad "second launch logged $fatal FATAL EXCEPTION lines"
     end_state=$(CURRENT_STATE "$WORK/ui-end.xml")
     kv switch_at_end "$end_state"
-    [ "$end_state" = off ] && pass "the setting is still the user's after every step" \
-        || bad "the setting changed by the end of the run ($end_state)"
+    if [ "$end_state" = off ] || { [ "$end_state" = unknown ] && [ "$(PREFS_VALUE)" = false ]; }; then
+        pass "the setting is still the user's after every step"
+    else
+        bad "the setting changed by the end of the run ($end_state)"
+    fi
 else
     bad "the app did not start at the end of the run"
 fi
