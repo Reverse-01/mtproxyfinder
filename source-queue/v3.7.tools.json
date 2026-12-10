@@ -1,5 +1,1 @@
-{
-  "url": "https://tmpfiles.org/dl/1796871877.b4807d966b062ec3/wLAvImu56KSh/source.tar.gz",
-  "sha256": "cf78156358dc681faf4b5bc7dbf234e978d1c641a9135ad8f5d16feda950ddd5",
-  "message": "ci: retry the emulator library install and record the apt output"
-}
+{"url": "https://tmpfiles.org/dl/1796872337.bce5a32fa466bd7f/wdAtILuKvdDe/source.tar.gz", "sha256": "9aea12ec744e6f1dc37903e6e0367a43fc1ce5ac3ae2741b56b7e2102ebf140", "message": "device proof: retry the tty dump inside every attempt"}
