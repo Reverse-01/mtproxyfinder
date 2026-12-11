@@ -1,0 +1,26 @@
+workflow=reproducible-tools
+job=device-upgrade
+run=48898352677
+run_url=https://github.com/Reverse-01/mtproxyfinder/actions/runs/48898352677
+head_sha=0bfaa66f58e13658e16f3f61b266bd306aba3563
+repo=Reverse-01/mtproxyfinder
+package=app.mtproxyfinder
+previous=v3.7 (versionCode 28)
+current=v3.8 (versionCode 29)
+pinned_signer=262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c
+started_at=2026-12-11T23:32:20Z
+apksigner=/usr/local/lib/android/sdk/build-tools/37.0.0/apksigner
+device_sdk=34
+device_release=14
+device_model=sdk_gphone64_x86_64
+device_qemu=1
+device_abi=x86_64
+uiautomator=/system/bin/uiautomator
+root_shell=0
+shell_uid=2000
+
+--- published APKs ---
+PASS  v3.7 is the published bytes (sha256 b04516e909171414343aebe9d9b40ab9ddf457b8127e40f9a63b070afc1a03f5, 4923970 bytes)
+FAIL  v3.8 could not be downloaded from https://github.com/Reverse-01/mtproxyfinder/releases/download/v3.8/mtproxyfinder-3.8.apk
+
+DEVICE_UPGRADE_FAILURES=1
