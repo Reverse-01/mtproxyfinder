@@ -1,0 +1,146 @@
+workflow=reproducible-tools
+job=device-upgrade
+run=48900744971
+run_url=https://github.com/Reverse-01/mtproxyfinder/actions/runs/48900744971
+head_sha=9dcb3a342a49bd0a0d1bbcd198366f51edd792b8
+repo=Reverse-01/mtproxyfinder
+package=app.mtproxyfinder
+previous=v3.7 (versionCode 28)
+current=v3.8 (versionCode 29)
+pinned_signer=262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c
+started_at=2026-12-11T23:49:52Z
+apksigner=/usr/local/lib/android/sdk/build-tools/37.0.0/apksigner
+device_sdk=34
+device_release=14
+device_model=sdk_gphone64_x86_64
+device_qemu=1
+device_abi=x86_64
+uiautomator=/system/bin/uiautomator
+root_shell=0
+shell_uid=2000
+
+--- published APKs ---
+PASS  v3.7 is the published bytes (sha256 b04516e909171414343aebe9d9b40ab9ddf457b8127e40f9a63b070afc1a03f5, 4923970 bytes)
+PASS  v3.8 is the published bytes (sha256 3ca1d35c5a42f269d74080032a67a034db705eb7961967037909cc2d3fa7ffb1, 4923970 bytes)
+
+--- install previous release v3.7 ---
+install[v3.7] exit=0
+    | Performing Streamed Install
+    | Success
+installed_version_after_previous=28
+PASS  installed versionCode is 28
+
+--- user setting with v3.7 installed ---
+screen_size=1080x2400
+prefs_file=/data/data/app.mtproxyfinder/shared_prefs/settings.xml
+setting_initial=unknown
+ui_attempt_1=not-found (no dump)
+ui_attempt_2=not-found (no dump)
+ui_attempt_3=not-found (no dump)
+ui_attempt_4=not-found (no dump)
+ui_attempt_5=not-found (no dump)
+adb_root_1=restarting adbd as root
+root_shell=1
+shell_uid=0
+prefs_write=wrote /data/data/app.mtproxyfinder/shared_prefs/settings.xml as uid 10192
+NOTE  the UI could not be used (no dump); the setting was written to the app's own preference file instead
+setting_created_via=prefs-file
+ui_dump_available=0
+NOTE  the setting was created without the screen: prefs-file
+prefs_before_upgrade=false
+PASS  the app's file holds auto_connect=false
+unroot_shell_uid=2000
+ui_restart_1=unknown
+ui_restart_2=unknown
+ui_restart_3=unknown
+ui_restart_4=unknown
+switch_after_restart_before_upgrade=unknown
+ui_error_before_upgrade=dump ok, no checkable node on the screen
+adb_root_1=restarting adbd as root
+root_shell=1
+shell_uid=0
+prefs_after_restart=false
+PASS  the app's file still holds auto_connect=false after a restart (the screen could not be read: dump ok, no checkable node on the screen)
+unroot_shell_uid=2000
+
+--- upgrade to v3.8 with adb install -r ---
+install[v3.8] exit=0
+    | Performing Streamed Install
+    | Success
+PASS  adb install -r reported success over v3.7
+installed_version_after_upgrade=29
+PASS  installed versionCode after upgrade is 29
+PASS  package app.mtproxyfinder is installed
+installed_signer=262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c
+PASS  installed signer is the pinned certificate (262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c)
+
+--- launch after upgrade ---
+PASS  main activity started
+PASS  activity is resumed: topResumedActivity=ActivityRecord{4e73683 u0 app.mtproxyfinder/.MainActivity t11}
+app_pid=10282
+PASS  app process is alive
+crash_buffer_lines=0
+PASS  crash buffer is empty
+fatal_exceptions_after_launch=0
+PASS  no FATAL EXCEPTION in logcat
+
+--- user setting after the upgrade ---
+ui-after-upgrade=unknown
+ui-after-upgrade=unknown
+ui-after-upgrade=unknown
+ui_error_after_upgrade=dump ok, no checkable node on the screen
+switch_after_upgrade=unknown
+adb_root_1=
+root_shell=1
+shell_uid=0
+prefs_after_upgrade=false
+PASS  the app's file still holds auto_connect=false
+setting_before_upgrade_file=false
+setting_after_upgrade_file=false
+PASS  the user setting survived the upgrade (auto_connect false -> false)
+setting_before_upgrade=false
+setting_after_upgrade=false
+NOTE  the screen could not be read after the upgrade (dump ok, no checkable node on the screen); the app's file holds the value
+
+--- negative: downgrade to v3.7 must be refused ---
+install[downgrade-v3.7] exit=1
+    | Performing Streamed Install
+    | adb: failed to install /tmp/tmp.cxUrX1TzhW/prev.apk: Failure [INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected: Update version code 28 is older than current 29]
+downgrade_exit=1
+PASS  downgrade refused with INSTALL_FAILED_VERSION_DOWNGRADE
+
+--- negative: another signing key must be refused ---
+other_signer=31aa3f4abd926be433b6d6ec86b037504e6e8c2daf26027324e52d5f64b0015b
+install[other-key] exit=1
+    | Serving...
+    | All files should be loaded. Notifying the device.
+    | Performing Incremental Install
+    | Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package app.mtproxyfinder signatures do not match newer version; ignoring!]
+    | Performing Streamed Install
+    | adb: failed to install /tmp/tmp.cxUrX1TzhW/other.apk: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package app.mtproxyfinder signatures do not match newer version; ignoring!]
+other_key_exit=1
+PASS  update from another signing key refused with INSTALL_FAILED_UPDATE_INCOMPATIBLE
+installed_signer_after_negative=262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c
+PASS  installed signer is still the pinned certificate
+
+--- final state ---
+unroot_shell_uid=2000
+final_version_code=29
+PASS  device still reports versionCode 29
+fatal_exceptions_after_second_launch=0
+PASS  second launch is clean
+ui-end=unknown
+ui-end=unknown
+ui-end=unknown
+switch_at_end=unknown
+ui_error_at_end=dump ok, no checkable node on the screen
+adb_root_1=
+root_shell=1
+shell_uid=0
+switch_at_end_file=false
+unroot_shell_uid=2000
+PASS  the setting is still the user's after every step
+finished_at=2026-12-11T23:52:53Z
+
+DEVICE_UPGRADE_OK package=app.mtproxyfinder versionCode=29 signer=262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c
+DEVICE_UPGRADE_DATA_OK key=auto_connect before=false after=false
