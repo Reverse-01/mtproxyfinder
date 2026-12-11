@@ -213,10 +213,26 @@ PREFS_VALUE() { # prints the stored value of $PREFS_KEY, or nothing
         | sed -n "s/.*name=\"$PREFS_KEY\" value=\"\([a-z]*\)\".*/\1/p" | head -1
 }
 
+# A dump also needs an awake, unlocked screen and quiet animations: a sleeping
+# screen or a moving keyguard makes it fail on every retry.
+prepare_ui() {
+    "$ADB" shell input keyevent KEYCODE_WAKEUP >/dev/null 2>&1
+    "$ADB" shell wm dismiss-keyguard >/dev/null 2>&1
+    "$ADB" shell svc power stayon true >/dev/null 2>&1
+    "$ADB" shell settings put global window_animation_scale 0 >/dev/null 2>&1
+    "$ADB" shell settings put global transition_animation_scale 0 >/dev/null 2>&1
+    "$ADB" shell settings put global animator_duration_scale 0 >/dev/null 2>&1
+    sleep 1
+}
+# The dump usually runs inside $(...), so its error is kept in a file instead of
+# a variable: the evidence must say why the screen could not be read.
+ui_err() { [ -s "$WORK/ui-dump-error.txt" ] && cat "$WORK/ui-dump-error.txt" || echo "no dump"; }
+
 # uiautomator refuses to dump while the screen is not idle (an animation or a
 # spinner is enough), so a dump is retried instead of taken once.
 ui_dump() { # ui_dump OUTFILE
     local attempt err dump_text out dump_rc
+    : > "$WORK/ui-dump-error.txt"
     # The dump can fail while the screen is busy, so every attempt is retried
     # and each retry uses a different way to get the hierarchy.
     for attempt in 1 2 3 4 5; do
@@ -235,8 +251,9 @@ ui_dump() { # ui_dump OUTFILE
             if printf '%s' "$err" | grep -q 'dumped to'; then
                 "$ADB" pull /sdcard/window_dump.xml "$1" >/dev/null 2>&1 && [ -s "$1" ] && return 0
             fi
-            dump_text=$(printf '%s' "$err" | tr -d '\r' | tr '\n' ' ' | cut -c1-140)
+            dump_text=$(printf '%s' "$err" | tr -d '\r' | tr '\n' ' ' | cut -c1-160)
             UI_DUMP_ERROR="rc=$dump_rc out=${dump_text:-empty}"
+            printf '%s' "$UI_DUMP_ERROR" > "$WORK/ui-dump-error.txt"
         done
         sleep 1
     done
@@ -328,7 +345,7 @@ TAP_SETTING_OFF() {
         [ "$(CURRENT_STATE)" = off ] && return 0
         info=$(ui_dump "$WORK/ui-$attempt.xml" && SWITCH_INFO "$WORK/ui-$attempt.xml")
         if [ -z "$info" ]; then
-            kv ui_attempt_$attempt "not-found (${UI_DUMP_ERROR:-no dump})"
+            kv ui_attempt_$attempt "not-found ($(ui_err))"
             "$ADB" shell input swipe "$((SCREEN_W / 2))" "$((SCREEN_H * 3 / 4))" \
                 "$((SCREEN_W / 2))" "$((SCREEN_H / 3))" 400 >/dev/null 2>&1
             sleep 2
@@ -402,6 +419,7 @@ if open_app; then
     # uiautomator needs an idle screen; the activity is still laying out and
     # checking for updates right after launch, so give it more time here.
     sleep 6
+    prepare_ui
     initial=$(SWITCH_STATE "$WORK/ui-initial.xml" 2>/dev/null)
     [ -n "${initial:-}" ] && UI_WORKS=1
     kv setting_initial "${initial:-unknown}"
@@ -412,7 +430,7 @@ if open_app; then
     elif { ensure_root && WRITE_SETTING_OFF_VIA_FILE; } && [ "$(PREFS_VALUE)" = false ]; then
         SETTING_STATE=off
         SETTING_VIA=prefs-file
-        say "NOTE  the UI could not be used (${UI_DUMP_ERROR:-no dump}); the setting was written to the app's own preference file instead"
+        say "NOTE  the UI could not be used ($(ui_err)); the setting was written to the app's own preference file instead"
     else
         bad "could not turn the setting off through the app's own switch"
     fi
@@ -448,6 +466,7 @@ if open_app; then
     # useful once it is idle; poll instead of trusting the first frame. If the
     # switch still reads on, the app's own file says whether it was reset.
     sleep 6
+    prepare_ui
     restart_state=unknown
     for rd in 1 2 3 4; do
         restart_state=$(SWITCH_STATE "$WORK/ui-before-restart-$rd.xml" 2>/dev/null)
@@ -460,22 +479,29 @@ if open_app; then
         [ "$restart_state" = off ] && break
         sleep 3
     done
-    UI_BEFORE=$([ "$restart_state" = off ] && echo unchecked || echo checked)
+    UI_BEFORE=unknown
+    case "$restart_state" in
+        off) UI_BEFORE=unchecked ;;
+        on) UI_BEFORE=checked ;;
+    esac
     kv switch_after_restart_before_upgrade "$UI_BEFORE"
+    kv ui_error_before_upgrade "$(ui_err)"
     if [ "$UI_BEFORE" = "unchecked" ]; then
         pass "v3.6 shows the stored setting after a restart"
     else
         if ensure_root; then
             prefs_restart=$(PREFS_VALUE)
             kv prefs_after_restart "${prefs_restart:-missing}"
-            if [ "$prefs_restart" = false ]; then
+            if [ "$prefs_restart" != false ]; then
+                bad "the app reset $PREFS_KEY itself across a restart (file now ${prefs_restart:-missing})"
+            elif [ "$UI_BEFORE" = checked ]; then
                 bad "the screen showed the switch on after a restart while the file held false (UI read, not data loss)"
             else
-                bad "the app reset $PREFS_KEY itself across a restart (file now ${prefs_restart:-missing})"
+                pass "the app's file still holds $PREFS_KEY=false after a restart (the screen could not be read: $(ui_err))"
             fi
             drop_root
         else
-            bad "v3.6 lost the setting across its own restart ($UI_BEFORE)"
+            bad "v3.6 lost the setting across its own restart (screen=$UI_BEFORE)"
         fi
     fi
 else
@@ -532,7 +558,9 @@ section "user setting after the upgrade"
 PREFS_AFTER=""
 UI_AFTER="unknown"
 # The screen is read first, while adbd is still the normal shell user.
+prepare_ui
 ui_after_state=$(SWITCH_STATE "$WORK/ui-after-upgrade.xml" 2>/dev/null)
+kv ui_error_after_upgrade "$(ui_err)"
 case "$ui_after_state" in
     checked) UI_AFTER=checked ;;
     unchecked) UI_AFTER=unchecked ;;
@@ -625,17 +653,27 @@ if open_app; then
     fatal=$("$ADB" logcat -d 2>/dev/null | grep -c 'FATAL EXCEPTION')
     kv fatal_exceptions_after_second_launch "$fatal"
     [ "$fatal" = 0 ] && pass "second launch is clean" || bad "second launch logged $fatal FATAL EXCEPTION lines"
+    prepare_ui
     end_state=$(SWITCH_STATE "$WORK/ui-end.xml" 2>/dev/null)
     case "$end_state" in
         checked) end_state=on ;;
         unchecked) end_state=off ;;
-        *) end_state=$(CURRENT_STATE "$WORK/ui-end.xml") ;;
+        *) end_state=unknown ;;
     esac
     kv switch_at_end "$end_state"
-    if [ "$end_state" = off ] || { [ "$end_state" = unknown ] && [ "$(PREFS_VALUE)" = false ]; }; then
+    kv ui_error_at_end "$(ui_err)"
+    end_file=unknown
+    if [ "$end_state" != off ]; then
+        if ensure_root; then
+            end_file=$(PREFS_VALUE)
+            kv switch_at_end_file "${end_file:-missing}"
+            drop_root
+        fi
+    fi
+    if [ "$end_state" = off ] || [ "$end_file" = false ]; then
         pass "the setting is still the user's after every step"
     else
-        bad "the setting changed by the end of the run ($end_state)"
+        bad "the setting changed by the end of the run (screen=$end_state file=$end_file)"
     fi
 else
     bad "the app did not start at the end of the run"
