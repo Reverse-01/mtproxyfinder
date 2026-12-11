@@ -2,7 +2,7 @@
 # Record the proof of a CI rebuild under artifacts/scan-evidence/ and commit it.
 #
 # The workflow runs this after tools/rebuild-compare.sh has compared the
-# rebuilt v3.7 APK with the published asset. The job's stdout is convenient for
+# rebuilt v3.8 APK with the published asset. The job's stdout is convenient for
 # a human reading the run page, but the run log is only reachable with admin
 # rights, so the lines that carry the digest are also committed here.
 #
@@ -14,7 +14,7 @@ set -euo pipefail
 LOG="${1:?usage: ci-record-proof.sh REBUILD_LOG}"
 RUN_ID="${GITHUB_RUN_ID:-local}"
 REPO="${GITHUB_REPOSITORY:-Reverse-01/mtproxyfinder}"
-OUT="artifacts/scan-evidence/ci-v3.7-rebuild-run-${RUN_ID}.log"
+OUT="artifacts/scan-evidence/ci-v3.8-rebuild-run-${RUN_ID}.log"
 
 [ -f "$LOG" ] || { echo "PROOF_FAILED=no rebuild log at $LOG"; exit 1; }
 
@@ -31,7 +31,7 @@ mkdir -p artifacts/scan-evidence
 cat "$OUT"
 
 # The proof is only evidence if it carries the digest it claims to have checked.
-grep -q '^REBUILD_COMPARE_OK tag=v3.7 sha256=b04516e909171414343aebe9d9b40ab9ddf457b8127e40f9a63b070afc1a03f5$' "$OUT" \
+grep -q '^REBUILD_COMPARE_OK tag=v3.8 sha256=3ca1d35c5a42f269d74080032a67a034db705eb7961967037909cc2d3fa7ffb1$' "$OUT" \
     || { echo "PROOF_FAILED=no matching REBUILD_COMPARE_OK line in $LOG"; exit 1; }
 grep -q '^rebuilt_size=4923970$' "$OUT" \
     || { echo "PROOF_FAILED=no rebuilt_size=4923970 line in $LOG"; exit 1; }
@@ -48,7 +48,7 @@ if git diff --cached --quiet; then
     echo "proof already committed for run $RUN_ID"
     exit 0
 fi
-git commit -m "ci: record the v3.7 rebuild proof for run $RUN_ID"
+git commit -m "ci: record the v3.8 rebuild proof for run $RUN_ID"
 # Two jobs may record evidence at nearly the same time; rebase instead of losing
 # the other commit.
 git pull --rebase --autostash origin main
