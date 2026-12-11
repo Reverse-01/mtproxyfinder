@@ -1,5 +1,5 @@
 {
-  "url": "https://filebin.net/mtpf1796948175/source.tar.gz",
-  "sha256": "c585a5cc6ecc96359aff41c6d67dd01c4406542fa624eadb9966f697a214816e",
-  "message": "device proof: retry the tty dump inside every attempt"
+  "url": "https://filebin.net/mtpf1796948687/source.tar.gz",
+  "sha256": "a4d8c6b66c73b8a7d8827e94953bfba4b09411d5a6de2f4823c68738207d7a1c",
+  "message": "device proof: wake the screen, keep the dump error, read the file when the screen is silent"
 }
