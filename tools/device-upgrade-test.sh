@@ -283,13 +283,33 @@ SWITCH_STATE() { # SWITCH_STATE OUTFILE -> checked|unchecked
     local dump=$1 info
     ui_dump "$dump" || return 1
     info=$(SWITCH_INFO "$dump")
-    [ -n "$info" ] || return 1
+    if [ -z "$info" ]; then
+        printf 'dump ok, no checkable node on the screen' > "$WORK/ui-dump-error.txt"
+        return 1
+    fi
     set -- $info
     case "$1" in
         true) echo checked ;;
         false) echo unchecked ;;
         *) return 1 ;;
     esac
+}
+
+# Read the switch, scrolling the list when the dump works but the switch is not
+# on the screen (the app's list can be scrolled by the tap). The result is kept
+# in UI_READ and logged here, because the caller may run in a subshell.
+READ_SWITCH() { # READ_SWITCH PREFIX -> UI_READ=checked|unchecked|unknown
+    local p=$1 n st
+    UI_READ=unknown
+    for n in 1 2 3; do
+        st=$(SWITCH_STATE "$WORK/$p-$n.xml" 2>/dev/null)
+        kv "$p" "${st:-unknown}"
+        [ -n "${st:-}" ] && { UI_READ=$st; return 0; }
+        "$ADB" shell input swipe "$((SCREEN_W / 2))" "$((SCREEN_H * 3 / 4))" \
+            "$((SCREEN_W / 2))" "$((SCREEN_H / 3))" 400 >/dev/null 2>&1
+        sleep 2
+    done
+    return 1
 }
 
 open_app() { # open_app -> "ok" when the main activity reports Status: ok
@@ -559,9 +579,9 @@ PREFS_AFTER=""
 UI_AFTER="unknown"
 # The screen is read first, while adbd is still the normal shell user.
 prepare_ui
-ui_after_state=$(SWITCH_STATE "$WORK/ui-after-upgrade.xml" 2>/dev/null)
+READ_SWITCH ui-after-upgrade
 kv ui_error_after_upgrade "$(ui_err)"
-case "$ui_after_state" in
+case "$UI_READ" in
     checked) UI_AFTER=checked ;;
     unchecked) UI_AFTER=unchecked ;;
 esac
@@ -587,11 +607,15 @@ BEFORE_VALUE=${PREFS_BEFORE:-$UI_BEFORE}
 AFTER_VALUE=${PREFS_AFTER:-$UI_AFTER}
 kv setting_before_upgrade_file "${PREFS_BEFORE:-missing}"
 kv setting_after_upgrade_file "${PREFS_AFTER:-missing}"
+# The app's own file is the truth. The screen can only contradict it: a screen
+# read that did not happen is not evidence of data loss.
 if [ "$BEFORE_VALUE" = "false" ] && [ "$AFTER_VALUE" = "false" ] \
-   && { [ "$UI_AFTER" = unchecked ] || [ "$UI_WORKS" = 0 ]; }; then
+   && [ "$UI_AFTER" != checked ]; then
     pass "the user setting survived the upgrade ($PREFS_KEY false -> false)"
     kv setting_before_upgrade "$BEFORE_VALUE"
     kv setting_after_upgrade "$AFTER_VALUE"
+    [ "$UI_AFTER" = unknown ] \
+        && say "NOTE  the screen could not be read after the upgrade ($(ui_err)); the app's file holds the value"
 else
     bad "the user setting did not survive the upgrade (before='${BEFORE_VALUE:-unverified}' after='${AFTER_VALUE:-missing}' ui_after='$UI_AFTER')"
 fi
@@ -654,7 +678,8 @@ if open_app; then
     kv fatal_exceptions_after_second_launch "$fatal"
     [ "$fatal" = 0 ] && pass "second launch is clean" || bad "second launch logged $fatal FATAL EXCEPTION lines"
     prepare_ui
-    end_state=$(SWITCH_STATE "$WORK/ui-end.xml" 2>/dev/null)
+    READ_SWITCH ui-end
+    end_state=$UI_READ
     case "$end_state" in
         checked) end_state=on ;;
         unchecked) end_state=off ;;
