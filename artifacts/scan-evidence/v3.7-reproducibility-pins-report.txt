@@ -213,6 +213,17 @@ In-place upgrade: the screen is read where it can be read (this pass)
      DEVICE_UPGRADE_OK package=app.mtproxyfinder versionCode=28 signer=262081e4...
      DEVICE_UPGRADE_DATA_OK key=auto_connect before=false after=false
 
+   Repeat on the next commit to show the result does not depend on one VM:
+   run 48684951344 (https://github.com/Reverse-01/mtproxyfinder/actions/runs/48684951344,
+   head 1891717, the commit that carries this report) - all three jobs success,
+   evidence artifacts/scan-evidence/device-upgrade-run-48684951344.log:
+     setting_initial=checked, prefs_before_upgrade=false,
+     switch_after_restart_before_upgrade=unchecked, install[v3.7] exit=0,
+     installed_signer=262081e4..., crash_buffer_lines=0,
+     switch_after_upgrade=unchecked, prefs_after_upgrade=false,
+     switch_at_end=off, both negative installs refused,
+     DEVICE_UPGRADE_OK ..., DEVICE_UPGRADE_DATA_OK key=auto_connect before=false after=false
+
    Two red runs came first, and each one named a real cause:
      48680286564  every dump returned "no dump" and the restart check turned an
                   unknown screen into "checked", so it reported a UI read as a
