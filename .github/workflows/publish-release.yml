@@ -94,6 +94,17 @@ jobs:
           echo "APK_SHA=$GOT" >> "$GITHUB_ENV"
           echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
 
+      - name: Name the asset the way the updater looks it up
+        run: |
+          set -euo pipefail
+          VERSION="${{ inputs.tag }}"
+          VERSION="${VERSION#v}"
+          # The in-app updater asks for mtproxyfinder-<version>.apk by name; a
+          # label does not change the asset's name, so it is copied under it.
+          cp app/build/outputs/apk/release/app-release.apk \
+            "$RUNNER_TEMP/mtproxyfinder-$VERSION.apk"
+          sha256sum "$RUNNER_TEMP/mtproxyfinder-$VERSION.apk"
+
       - name: Publish the release with its asset
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -117,7 +128,7 @@ jobs:
           Pinned inputs and limits: docs/reproducible-builds.md.
           EOF
           gh release create "$TAG" \
-            "app/build/outputs/apk/release/app-release.apk#mtproxyfinder-$VERSION.apk" \
+            "$RUNNER_TEMP/mtproxyfinder-$VERSION.apk" \
             --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
 
       - name: The published release is the build (re-read through the API)
