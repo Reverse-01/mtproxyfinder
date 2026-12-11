@@ -50,13 +50,20 @@ jobs:
           echo "JAVA_HOME=$RUNNER_TEMP/jdk/jdk-17.0.21.1+2" >> "$GITHUB_ENV"
           "$RUNNER_TEMP/jdk/jdk-17.0.21.1+2/bin/java" -version
 
-      - name: Android SDK with exactly build-tools 35.0.0 and platform 34
+      - name: Minimal Android SDK with exactly build-tools 35.0.0 and platform 34
         run: |
           set -euo pipefail
-          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+          # The runner image ships several build-tools versions, so the build
+          # gets a fresh SDK that holds only the pinned packages. Licenses come
+          # from the image; the packages are downloaded again.
+          SDK="$RUNNER_TEMP/android-sdk"
+          mkdir -p "$SDK"
+          cp -a "$ANDROID_SDK_ROOT/licenses" "$SDK/licenses"
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" --sdk_root="$SDK" \
             "platforms;android-34" "build-tools;35.0.0" "platform-tools" > /dev/null
-          test "$(ls "$ANDROID_SDK_ROOT/build-tools" | wc -l)" = "1"
-          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+          test "$(ls "$SDK/build-tools" | wc -l)" = "1"
+          echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
+          echo "ANDROID_SDK_ROOT=$SDK" >> "$GITHUB_ENV"
 
       - name: Restore the channel signing keystore from committed material
         run: bash tools/restore-channel-keystore.sh
