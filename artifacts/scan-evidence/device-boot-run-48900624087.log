@@ -1,0 +1,11 @@
+run=48900624087 head=ff33a464f44d928ac6704d7bf67e175afec5a8ca
+sdk=/usr/local/lib/android/sdk
+kvm_not_writable=1
+crw-rw---- 1 root kvm 10, 232 Dec 11 23:43 /dev/kvm
+uid=1001(runner) gid=1001(runner) groups=1001(runner),4(adm),100(users),112(docker),999(systemd-journal)
+kvm_ok=1
+missing_lib=libpulse.so.0
+apt_attempt=1
+apt_attempt=2
+apt_attempt=3
+apt_failed: libpulse.so.0 and friends are still missing
