@@ -216,19 +216,21 @@ PREFS_VALUE() { # prints the stored value of $PREFS_KEY, or nothing
 # uiautomator refuses to dump while the screen is not idle (an animation or a
 # spinner is enough), so a dump is retried instead of taken once.
 ui_dump() { # ui_dump OUTFILE
-    local attempt err dump_text out
-    # On some images the dump command prints nothing at all to a normal shell
-    # pipe; writing the hierarchy to /dev/tty and reading exec-out stdout does
-    # give the XML.
-    if out=$("$ADB" exec-out uiautomator dump /dev/tty 2>/dev/null) \
-       && printf '%s' "$out" | grep -q '<hierarchy'; then
-        printf '%s' "$out" | sed -n '/<\?xml/,$p' > "$1"
-        [ -s "$1" ] && return 0
-    fi
+    local attempt err dump_text out dump_rc
+    # The dump can fail while the screen is busy, so every attempt is retried
+    # and each retry uses a different way to get the hierarchy.
     for attempt in 1 2 3 4 5; do
+        # On some images the dump command prints nothing at all to a normal
+        # shell pipe; writing the hierarchy to /dev/tty and reading exec-out
+        # stdout does give the XML.
+        if out=$("$ADB" exec-out uiautomator dump /dev/tty 2>/dev/null) \
+           && printf '%s' "$out" | grep -q '<hierarchy'; then
+            printf '%s' "$out" | sed -n '/<\?xml/,$p' > "$1"
+            [ -s "$1" ] && return 0
+        fi
         for flags in "" "--compressed"; do
             # shellcheck disable=SC2086
-            err=$("$ADB" shell uiautomator dump $flags /sdcard/window_dump.xml 2>&1)
+            err=$("$ADB" shell uiautomator dump $flags 2>&1)
             dump_rc=$?
             if printf '%s' "$err" | grep -q 'dumped to'; then
                 "$ADB" pull /sdcard/window_dump.xml "$1" >/dev/null 2>&1 && [ -s "$1" ] && return 0

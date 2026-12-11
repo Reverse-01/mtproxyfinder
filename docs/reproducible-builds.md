@@ -165,11 +165,13 @@ logcat has a `FATAL EXCEPTION`;
 stored in its `SharedPreferences` file `settings.xml` under `auto_connect` —
 reads that value back from the app's own file (and from the screen after a
 restart with `v3.6` still installed), and then requires the same value after the
-upgrade; the evidence prints `prefs_before_upgrade=` and `prefs_after_upgrade=`
-and ends with `DEVICE_UPGRADE_DATA_OK key=auto_connect before=false after=false`
-only when both match. If the screen cannot be read on the image, the value is
-written into the app's own preference file as the app's user and the evidence
-says so (`setting was written to the app's own preference file`), so nothing is
+upgrade. The screen is read before `adb root`: `adb root` restarts adbd as uid
+0 and on this image `uiautomator` then returns an empty dump. The evidence
+prints `prefs_before_upgrade=` and `prefs_after_upgrade=` and ends with
+`DEVICE_UPGRADE_DATA_OK key=auto_connect before=false after=false` only when
+both match. If the screen cannot be read at all, the value is written into
+the app's own preference file as the app's user and the evidence says so
+(`setting was written to the app's own preference file`), so nothing is
 claimed that was not observed;
 6. it checks two negative cases: reinstalling `v3.6` must fail with
 `INSTALL_FAILED_VERSION_DOWNGRADE`, and a copy of `v3.7` re-signed with a fresh
