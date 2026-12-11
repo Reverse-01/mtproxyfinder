@@ -1,0 +1,128 @@
+name: publish-release
+
+# Builds one release APK with the pinned toolchain and publishes it with its
+# asset. Publishing has to be reproducible like the rest of the channel: the
+# bytes are built from the dispatched ref, checked against an expected digest,
+# and only then attached, so the release asset is a build of this tree and not
+# an upload of something that happened to be on a machine.
+#
+# The release is created with this job's token, so the tag points at the commit
+# that was built. tools/verify-release.py re-reads the release through the
+# public API afterwards and fails the run unless size, sha256, the API digest,
+# versionCode and signer are the ones the job just built.
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to create (also the version in the asset name)
+        required: true
+        default: v3.8
+      expect_sha256:
+        description: sha256 the build must produce before anything is published
+        required: true
+        default: 3ca1d35c5a42f269d74080032a67a034db705eb7961967037909cc2d3fa7ffb1
+      version_code:
+        description: versionCode the APK must carry
+        required: true
+        default: "29"
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Eclipse Temurin 17.0.21.1+2 (checksum verified)
+        run: |
+          set -euo pipefail
+          curl -fsSL --retry 5 --retry-delay 2 -o "$RUNNER_TEMP/jdk.tgz" \
+            "https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz"
+          echo "0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4  $RUNNER_TEMP/jdk.tgz" | sha256sum -c -
+          mkdir -p "$RUNNER_TEMP/jdk"
+          tar -xzf "$RUNNER_TEMP/jdk.tgz" -C "$RUNNER_TEMP/jdk"
+          echo "JAVA_HOME=$RUNNER_TEMP/jdk/jdk-17.0.21.1+2" >> "$GITHUB_ENV"
+          "$RUNNER_TEMP/jdk/jdk-17.0.21.1+2/bin/java" -version
+
+      - name: Android SDK with exactly build-tools 35.0.0 and platform 34
+        run: |
+          set -euo pipefail
+          "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
+            "platforms;android-34" "build-tools;35.0.0" "platform-tools" > /dev/null
+          test "$(ls "$ANDROID_SDK_ROOT/build-tools" | wc -l)" = "1"
+          echo "ANDROID_HOME=$ANDROID_SDK_ROOT" >> "$GITHUB_ENV"
+
+      - name: Restore the channel signing keystore from committed material
+        run: bash tools/restore-channel-keystore.sh
+
+      - name: Build the release APK
+        run: |
+          set -euo pipefail
+          ./gradlew --no-daemon --no-build-cache :app:assembleRelease
+          APK=app/build/outputs/apk/release/app-release.apk
+          test -f "$APK"
+          sha256sum "$APK"
+          stat -c%s "$APK"
+
+      - name: The built bytes are the ones this release is expected to have
+        env:
+          EXPECT_SHA: ${{ inputs.expect_sha256 }}
+        run: |
+          set -euo pipefail
+          APK=app/build/outputs/apk/release/app-release.apk
+          GOT=$(sha256sum "$APK" | cut -d' ' -f1)
+          SIZE=$(stat -c%s "$APK")
+          echo "built_sha256=$GOT built_size=$SIZE"
+          if [ "$GOT" != "$EXPECT_SHA" ]; then
+            echo "FAIL  built sha256 $GOT is not the expected $EXPECT_SHA"
+            exit 1
+          fi
+          echo "PASS  the build is the expected $EXPECT_SHA ($SIZE bytes)"
+          echo "APK_SHA=$GOT" >> "$GITHUB_ENV"
+          echo "APK_SIZE=$SIZE" >> "$GITHUB_ENV"
+
+      - name: Publish the release with its asset
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          cat > "$RUNNER_TEMP/notes.md" <<EOF
+          - versionName: $VERSION
+          - versionCode: ${{ inputs.version_code }}
+          - asset: mtproxyfinder-$VERSION.apk
+          - size: $APK_SIZE bytes
+          - sha256: $APK_SHA
+          - certificate sha256: 262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c
+
+          This APK is reproducible: build the tag with the pinned toolchain and the
+          bytes match this asset. tools/rebuild-compare.sh rebuilds a tag in an
+          isolated Gradle home and fails unless the result equals the published
+          asset; the same workflow installs it over the previous release on a real
+          API 34 device and requires the user's settings to survive the upgrade.
+          Pinned inputs and limits: docs/reproducible-builds.md.
+          EOF
+          gh release create "$TAG" \
+            "app/build/outputs/apk/release/app-release.apk#mtproxyfinder-$VERSION.apk" \
+            --target "$GITHUB_SHA" --title "$TAG" --notes-file "$RUNNER_TEMP/notes.md"
+
+      - name: The published release is the build (re-read through the API)
+        env:
+          TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          VERSION="${TAG#v}"
+          SIGNER=$(sed -n 's/^signer=//p' tools/reproducible-pins.txt | head -1)
+          python3 tools/verify-release.py \
+            --repo "$GITHUB_REPOSITORY" --tag "$TAG" \
+            --asset "mtproxyfinder-$VERSION.apk" \
+            --size "$APK_SIZE" --sha256 "$APK_SHA" \
+            --signer "$SIGNER" --version-code "${{ inputs.version_code }}" \
+            --require-latest
