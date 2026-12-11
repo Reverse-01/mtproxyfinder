@@ -1,0 +1,9 @@
+run=48897938703 head=2e40184bf28868bc332d60c55f65b475b51544f4
+sdk=/usr/local/lib/android/sdk
+kvm_not_writable=1
+crw-rw---- 1 root kvm 10, 232 Dec 11 23:26 /dev/kvm
+uid=1001(runner) gid=1001(runner) groups=1001(runner),4(adm),100(users),112(docker),999(systemd-journal)
+kvm_ok=1
+missing_lib=libpulse.so.0
+apt_attempt=1
+apt_attempt=2
