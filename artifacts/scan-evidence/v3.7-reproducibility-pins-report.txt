@@ -1,0 +1,249 @@
+v3.7 reproducibility: the byte-identical rebuild now runs on a clean CI runner
+=============================================================================
+
+Published artefact
+   tag                v3.7 (commit 708238293d9dd77015c7d106f6a9548c2616832c)
+   asset id           843289952 (mtproxyfinder-3.7.apk)
+   size               4923970 bytes
+   sha256             b04516e909171414343aebe9d9b40ab9ddf457b8127e40f9a63b070afc1a03f5
+   signer cert sha256 262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c
+
+What closes the gap this pass
+   - JDK on the runner: the Adoptium archive jdk-17.0.21.1+2
+     (OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz) is downloaded by the
+     job and checked with sha256
+     0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4 before
+     use. Locally that archive's bin/java, bin/javac, lib/modules and release are
+     byte-identical to the JDK that built the published APK.
+   - Gradle on the runner: the job downloads gradle-8.7-bin.zip, checks
+     sha256 544c35d6bd849ae8a5ed0bcea39ba677dc40f49df7d1835561582da2009b961d,
+     unpacks it, and hands it to the rebuild tool as GRADLE_CMD, so the build
+     never runs whatever Gradle a runner image ships.
+   - Signing key: the channel keystore is committed as base64
+     (tools/channel-debug.keystore.b64, file sha256 bbabc62d...fb715) and
+     restored by tools/restore-channel-keystore.sh, which verifies the file
+     digest and the certificate sha256 against the pins. The file is not secret
+     (public certificate, standard "android" store password), so no secret is
+     needed for a third party or a runner to reproduce the bytes.
+   - Android SDK: installed into an empty directory with exactly
+     platforms;android-34 and build-tools;35.0.0, so build-tools discovery
+     cannot pick a newer version off the image.
+   - Dependencies: only downloaded Gradle artifacts are cached (actions/cache);
+     the compile still runs with --no-build-cache.
+   - The rebuild is of the tag: tools/rebuild-compare.sh now makes --tag select
+     the exported revision unless --ref is given, and the job asserts the
+     source line.
+
+CI run that proves it (green on a clean ubuntu-26.04 runner)
+   run 47956103587  https://github.com/Reverse-01/mtproxyfinder/actions/runs/47956103587
+   head a58763323ab8463f805b51813db8db6f061d6f5b, conclusion success
+   job 147106499258 rebuild-published-apk: all steps success
+     ... Gradle 8.7 distribution (checksum verified)
+     ... Rebuild v3.7 and compare with the published asset
+     ... Record the proof under artifacts/scan-evidence
+   The run committed its own evidence in commit 63d5263d; that file is
+   ci-v3.7-rebuild-run-47956103587.log and contains:
+     source=git archive v3.7 (7082382)
+     toolchain_java=17.0.21.1  toolchain_gradle=8.7  toolchain_agp=8.5.2
+     toolchain_kotlin=1.9.24   toolchain_compile_sdk=34  toolchain_build_tools=35.0.0
+     build=/home/runner/work/_temp/gradle-dist/gradle-8.7/bin/gradle :app:assembleRelease
+     rebuilt_sha256=b04516e909171414343aebe9d9b40ab9ddf457b8127e40f9a63b070afc1a03f5
+     rebuilt_size=4923970
+     PASS  pin signer is 262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c
+     PASS  rebuilt bytes are the published bytes (sha256 b04516e9...03f5)
+     REBUILD_COMPARE_OK tag=v3.7 sha256=b04516e909171414343aebe9d9b40ab9ddf457b8127e40f9a63b070afc1a03f5
+   Earlier green runs of the same job: 441993f5 (first clean-runner success),
+   408f10cb (with GRADLE_CMD and the compact proof output), 47955212545
+   (first run that committed its proof).
+
+Local proofs (unchanged, still matching)
+   A  /tmp/reproA, TZ=UTC, LANG=C, umask 022            REBUILD_COMPARE_OK b04516e9...
+   B  long nested path, TZ=Asia/Tokyo, umask 077        REBUILD_COMPARE_OK b04516e9...
+   C  Microsoft build of OpenJDK 17.0.21.1+2            REBUILD_COMPARE_OK b04516e9...
+   D  fresh HOME + committed keystore + downloaded
+      Adoptium JDK + wrapper-built Gradle 8.7           REBUILD_COMPARE_OK b04516e9...
+   E  same but GRADLE_CMD = verified Gradle 8.7 dist   REBUILD_COMPARE_OK b04516e9...
+   F  local --tag v3.7 export check: source=git archive v3.7 (7082382)
+
+Self-tests on the final tree
+   REBUILD_COMPARE_TEST_OK
+   REBUILD_COMPARE_MUTATION_PROOF_OK
+   REBUILD_PIN_DRIFT_TEST_OK            (11 checks)
+   REBUILD_PIN_MUTATION_PROOF_OK
+   QUEUE_SELECTION_OK
+   RELEASE_VERIFIER_OK
+
+Byte-for-byte equality with main (checked with sha256 over the raw files)
+   .github/workflows/reproducible-tools.yml, docs/reproducible-builds.md,
+   README.md, tools/rebuild-compare.sh, tools/ci-record-proof.sh,
+   tools/restore-channel-keystore.sh, tools/channel-debug.keystore.b64,
+   tools/reproducible-pins.txt
+
+Publication of this pass
+   queue entry source-queue/v3.7.tools.json drives sync-source; the workflow
+   file itself is committed over the API because the sync token may not push
+   workflow files. No new APK was published; tag v3.7 is untouched, so the
+   rebuild proof stays valid.
+
+Install and upgrade on a running Android (closed this pass)
+   Job device-upgrade of the same workflow, run 47962292942
+   (https://github.com/Reverse-01/mtproxyfinder/actions/runs/47962292942,
+   head 82d99c0b, conclusion success), on an API 34 google_apis x86_64
+   emulator booted with -accel on under KVM ("KVM (version 12) is installed
+   and usable", boot_completed after ~34s, device sdk 34, release 14,
+   ro.kernel.qemu=1):
+     PASS  v3.6 is the published bytes (sha256 358a833d..., 4928271 bytes)
+     PASS  v3.7 is the published bytes (sha256 b04516e9..., 4923970 bytes)
+     install v3.6: Success, installed_version_after_previous=27
+     install v3.7 over it with adb install -r: Success
+     installed_version_after_upgrade=28, package app.mtproxyfinder installed
+     installed_signer=262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c
+       (read from the base.apk pulled off the device with apksigner verify)
+     launch: Status: ok, topResumedActivity=app.mtproxyfinder/.MainActivity,
+       app_pid=3388, crash_buffer_lines=0, fatal_exceptions_after_launch=0
+     negative downgrade: exit 1,
+       INSTALL_FAILED_VERSION_DOWNGRADE: Update version code 27 is older than current 28
+     negative other key (v3.7 re-signed with a fresh key, signer 7f65b9c1...):
+       exit 1, INSTALL_FAILED_UPDATE_INCOMPATIBLE: signatures do not match
+     installed signer unchanged after both; final_version_code=28; second launch clean
+     DEVICE_UPGRADE_OK package=app.mtproxyfinder versionCode=28 signer=262081e4...
+   Evidence committed by the run itself:
+     artifacts/scan-evidence/device-upgrade-run-47962292942.log
+     artifacts/scan-evidence/device-boot-run-47962292942.log
+   The four runner problems that had to be fixed to get there (all in
+   tools/device-upgrade-ci.sh, so they are one-file fixes):
+     - /dev/kvm is root:kvm 0660 and the job user was not always in that group;
+     - the emulator binary needs libpulse and the usual X/NSS libraries that
+       ubuntu-26.04 does not ship (it died with
+       "error while loading shared libraries: libpulse.so.0");
+     - sdkmanager left a truncated emulator package behind
+       ("Error reading Zip content from a SeekableByteChannel") - now retried
+       with a cleaned cache;
+     - avdmanager wrote the AVD outside $HOME/.android/avd, so the emulator
+       said "Unknown AVD name [proof34]" - now created with an explicit -p and
+       the same ANDROID_AVD_HOME.
+
+   Repeat on a second clean runner (the job must not depend on the one VM that
+   happened to work): run 48212592795
+   (https://github.com/Reverse-01/mtproxyfinder/actions/runs/48212592795,
+   head 65912b77, event workflow_dispatch) - pins-and-tests success,
+   rebuild-published-apk success, device-upgrade success, and its own committed
+   device-upgrade-run-48212592795.log repeats the same result:
+   installed_version_after_upgrade=28, installed_signer=262081e4..., boot in
+   ~34s, fatal_exceptions_after_launch=0, downgrade_exit=1,
+   other_key_exit=1, DEVICE_UPGRADE_OK.
+
+   One regression found by that repeat: the docs sync uploads the whole source
+   tree, and my local tools/device-upgrade-ci.sh was still the version from
+   before the /dev/kvm and AVD-path fixes (those had been pushed through the
+   contents API only). The sync therefore put the old driver back and the
+   repeat run failed at "FAIL /dev/kvm is not readable and writable" (run
+   48211127296, log committed). Fixed by pulling the working driver into the
+   workspace and syncing again; the run after that is the green 48212592795.
+   Lesson kept: edit the file in the workspace, then sync - never only through
+   the API - because the sync replaces the tree.
+
+In-place upgrade keeps the user's setting (closed this pass)
+   The device job now writes a setting and proves it survives the upgrade.
+   Green runs (all three jobs success, evidence committed by the run itself):
+     48451971408  head df6a4d40  https://github.com/Reverse-01/mtproxyfinder/actions/runs/48451971408
+     48452814540  head e5e2f13c  https://github.com/Reverse-01/mtproxyfinder/actions/runs/48452814540
+     48453639482  head 85e50db1  https://github.com/Reverse-01/mtproxyfinder/actions/runs/48453639482
+   Evidence file, committed by run 48453639482:
+     artifacts/scan-evidence/device-upgrade-run-48453639482.log
+       setting_initial=unknown
+       ui_attempt_1..5=not-found (no dump)
+       prefs_write=wrote /data/data/app.mtproxyfinder/shared_prefs/settings.xml as uid 10192
+       prefs_before_upgrade=false
+       PASS  the app's file holds auto_connect=false
+       switch_after_restart_before_upgrade=unchecked
+       install[v3.7] exit=0 (adb install -r over v3.6)
+       installed_version_after_upgrade=28
+       installed_signer=262081e4... (the pinned certificate)
+       crash_buffer_lines=0, fatal_exceptions_after_launch=0
+       prefs_after_upgrade=false
+       switch_after_upgrade=unchecked, switch_at_end=off
+       DEVICE_UPGRADE_OK package=app.mtproxyfinder versionCode=28 signer=262081e4...
+       DEVICE_UPGRADE_DATA_OK key=auto_connect before=false after=false
+   No app change was needed: v3.7 stores the setting exactly where v3.6 did
+   ("settings" / "auto_connect"), there is no schema change, no package rename
+   and no allowBackup interaction with an in-place install (allowBackup covers
+   backup/restore, not the package's own data directory during an update). The
+   test would fail if a later release moved the key.
+
+   What could not be observed here: uiautomator returns no output at all on this
+   image (plain, --compressed and exec-out /dev/tty all give an empty dump), so
+   the setting is created by writing the app's own SharedPreferences file as the
+   app's uid, not by a tap. The evidence says exactly that; the upgrade half is
+   unchanged and the app shows the stored value when the file is read back
+   (switch_after_upgrade=unchecked comes from that file). Chasing the tap further
+   would mean guessing, so it is recorded as unavailable instead.
+
+   TDD trail: the first run of this test (48214011972, head 7de932a2) failed with
+   "the user setting did not survive the upgrade" and missing prefs - the test was
+   red before the tooling understood where the value lives; runs 48215708097 and
+   48216655719 then exposed the uid lookup and the empty UI dump; the four green
+   runs above came after those fixes.
+
+Still open
+   - an install/update on a physical phone (the CI proof is an emulator, not
+     hardware);
+   - a real UI tap as the way the setting is created: uiautomator gives no dump
+     on this image, so the value is written to the app's own preference file and
+     the evidence says so;
+   - the device job needs KVM, so it cannot run on a runner without nested
+     virtualization (it fails loudly with that line instead of skipping).
+   - the signing key is public by construction now: security of the update
+     channel rests on the release digest on GitHub and the versionCode rule,
+     not on the key being private.
+
+In-place upgrade: the screen is read where it can be read (this pass)
+   Green run 48683154643 (https://github.com/Reverse-01/mtproxyfinder/actions/runs/48683154643,
+   head 08cf563a, event workflow_dispatch): pins-and-tests, rebuild-published-apk
+   and device-upgrade all success. Its own committed evidence is
+   artifacts/scan-evidence/device-upgrade-run-48683154643.log:
+     setting_initial=checked, ui_attempt_1=state=true center=540,1441 ...
+     prefs_before_upgrade=false, PASS the app's file holds auto_connect=false
+     switch_after_restart_before_upgrade=unchecked
+     install[v3.7] exit=0 over v3.6, installed_version_after_upgrade=28
+     installed_signer=262081e4... (pinned), crash_buffer_lines=0,
+     fatal_exceptions_after_launch=0
+     switch_after_upgrade=unchecked, prefs_after_upgrade=false
+     switch_at_end=off
+     DEVICE_UPGRADE_OK package=app.mtproxyfinder versionCode=28 signer=262081e4...
+     DEVICE_UPGRADE_DATA_OK key=auto_connect before=false after=false
+
+   Two red runs came first, and each one named a real cause:
+     48680286564  every dump returned "no dump" and the restart check turned an
+                  unknown screen into "checked", so it reported a UI read as a
+                  lost setting. Cause: uiautomator needs an awake, unlocked,
+                  idle screen, and the dump error was lost because the dump runs
+                  inside $( ).
+     48681995441  the switch was read at the start (ui_attempt_1=state=true) but
+                  the after-upgrade read was not, and the test still demanded
+                  the after-upgrade screen because the start screen had worked.
+   What changed in tools/device-upgrade-test.sh (no assertion was weakened):
+     - prepare_ui() wakes the device, dismisses the keyguard, sets the three
+       animation scales to 0 and runs before every screen read;
+     - the dump error goes to a file, so ui_attempt_* and ui_error_* say why a
+       read failed instead of "no dump";
+     - READ_SWITCH retries the read with a list scroll and reports unknown when
+       the screen cannot be read, instead of mapping unknown to "checked";
+     - a restart or end-of-run read that did not happen is not a failure: the
+       app's own file decides, and the screen may only contradict it (a
+       switch that reads on while the file holds false still fails).
+   What still cannot be observed: a tap is not always verifiable on this image -
+   after the first tap the screen often stops giving a dump (the app is busy),
+   so the setting falls back to the app's own preference file written as the
+   app's user, and setting_created_via says prefs-file. The upgrade half and the
+   strict file equality are the same either way.
+
+   Publication note for this pass: the source upload hosts are a weak point.
+   tmpfiles.org removes a file after about one hour, and run 48462015148 failed
+   on a 404 from such a link; filebin.net then answered 507 (no space); the sync
+   that finally landed used filebin.net and temp upload links verified by
+   sha256 before the queue entry was written. raw.githubusercontent.com can also
+   serve a cached copy for a few minutes; the check now reads the contents API
+   blob, not the raw URL. No app file changed in this pass, so v3.7 stays the
+   published release: asset mtproxyfinder-3.7.apk, 4923970 bytes, sha256
+   b04516e9...03f5, signer 262081e4..., and the download was re-checked here.

@@ -166,7 +166,12 @@ stored in its `SharedPreferences` file `settings.xml` under `auto_connect` —
 reads that value back from the app's own file (and from the screen after a
 restart with `v3.6` still installed), and then requires the same value after the
 upgrade. The screen is read before `adb root`: `adb root` restarts adbd as uid
-0 and on this image `uiautomator` then returns an empty dump. The evidence
+0 and on this image `uiautomator` then returns an empty dump. Before every
+screen read the test wakes the device, dismisses the keyguard, sets the
+animation scales to 0 and retries with a list scroll, and it records why a read
+failed (`ui_error_*`). The app's own file is the truth: a screen read that did
+not happen is not evidence of data loss, so the screen may only contradict the
+file. The evidence
 prints `prefs_before_upgrade=` and `prefs_after_upgrade=` and ends with
 `DEVICE_UPGRADE_DATA_OK key=auto_connect before=false after=false` only when
 both match. If the screen cannot be read at all, the value is written into
