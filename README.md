@@ -28,10 +28,10 @@ asset, exiting non-zero on any difference.
 
 ```sh
 git clone https://github.com/Reverse-01/mtproxyfinder
-cd mtproxyfinder && git checkout v3.8
+cd mtproxyfinder && git checkout v3.9
 export JAVA_HOME=/path/to/jdk-17.0.21.1+2
 export ANDROID_HOME=/path/to/android-sdk          # build-tools 35.0.0
-tools/rebuild-compare.sh --tag v3.8
+tools/rebuild-compare.sh --tag v3.9
 ```
 
 Two AGP defaults had to be turned off for that: the encrypted Play dependency-metadata block in
@@ -46,19 +46,18 @@ The pin check, its drift self-test, the tests that prove those tests can fail, a
 the pin table still matches the committed wrapper and build files all run in the
 `reproducible-tools` workflow (`.github/workflows/reproducible-tools.yml`).
 
-That workflow also rebuilds the published v3.8 APK on a clean runner and requires the published
+That workflow also rebuilds the published v3.9 APK on a clean runner and requires the published
 digest: it downloads Eclipse Temurin 17.0.21.1+2 (checksum verified), lets the tag's wrapper fetch
 Gradle 8.7 (the zip checked against its pinned sha256), installs exactly build-tools 35.0.0 and
 platform 34 into an empty SDK, and recreates the channel signing keystore from the committed
 `tools/channel-debug.keystore.b64` with `tools/restore-channel-keystore.sh`, which checks both the
 keystore digest and the pinned certificate. Pinned inputs, the exact commands, the verified
-environments (three independent local rebuilds plus the CI rebuild that match the published asset)
-and the limits of the guarantee (different toolchain versions produce different bytes) are in
-[`docs/reproducible-builds.md`](docs/reproducible-builds.md).
+environments and the limits of the guarantee (different toolchain versions produce different
+bytes) are in [`docs/reproducible-builds.md`](docs/reproducible-builds.md).
 
 The same workflow also proves the bytes are installable, not just equal: a `device-upgrade` job
-boots a real API 34 emulator with KVM, installs the published `v3.7` (`versionCode 28`), upgrades
-it to the published `v3.8` (`29`) with `adb install -r`, checks the signer read back off the device
+boots a real API 34 emulator with KVM, installs the published `v3.8` (`versionCode 29`), upgrades
+it to the published `v3.9` (`30`) with `adb install -r`, checks the signer read back off the device
 against the pinned certificate, starts the app and fails on any `FATAL EXCEPTION`, then requires
 the device to refuse a downgrade and an update signed by a different key. It also proves the upgrade
 keeps the user's own settings: it sets the app's "auto connect" preference, reads it back from the
@@ -75,7 +74,7 @@ the bytes have the expected sha256, attaches the asset under the name the update
 ## How the updater uses it
 
 - The app reads `GET /repos/Reverse-01/mtproxyfinder/releases/latest`.
-- The release tag is the app version (`v3.8`), so a newer tag means an update.
+- The release tag is the app version (`v3.9`), so a newer tag means an update.
 - The asset is named `mtproxyfinder-<version>.apk` and is the only file the app downloads.
 - GitHub publishes the asset's `sha256:` digest, and the app verifies the downloaded bytes against
   it before offering the install. A download cut short is resumed with a `Range` request instead of
@@ -98,10 +97,10 @@ Each release body must state the package version, because the updater refuses a 
 `versionCode` does not strictly increase over the installed build:
 
 ```
-- versionName: 3.8
-- versionCode: 29
-- asset: mtproxyfinder-3.8.apk
-- size: 4923970 bytes
+- versionName: 3.9
+- versionCode: 30
+- asset: mtproxyfinder-3.9.apk
+- size: 4923974 bytes
 - sha256: <64 hex chars>
 ```
 
@@ -109,6 +108,7 @@ Each release body must state the package version, because the updater refuses a 
 
 | release | versionCode | APK |
 | --- | --- | --- |
+| v3.9 | 30 | `mtproxyfinder-3.9.apk` |
 | v3.8 | 29 | `mtproxyfinder-3.8.apk` |
 | v3.7 | 28 | `mtproxyfinder-3.7.apk` |
 | v3.6 | 27 | `mtproxyfinder-3.6.apk` |
