@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# Prove the published v3.8 APK installs on a running Android, upgrades the
+# Prove the published v3.9 APK installs on a running Android, upgrades the
 # previously published release, and keeps the user's own settings across that
 # upgrade, on the device itself.
 #
 # What is observed, not inferred:
-#   - v3.7 (versionCode 28) installs; the installed package reports 28.
-#   - with v3.7 running, a real user action (tapping the app's "auto connect"
+#   - v3.8 (versionCode 29) installs; the installed package reports 29.
+#   - with v3.8 running, a real user action (tapping the app's "auto connect"
 #     switch) changes a setting the app stores in SharedPreferences
 #     ("settings"/"auto_connect"). The new value is read back from the app's own
 #     file and from the UI after a full app restart.
-#   - v3.8 (versionCode 29) installs over it with `adb install -r` (an upgrade,
-#     not a clean install); the installed package reports 29 and the APK pulled
+#   - v3.9 (versionCode 30) installs over it with `adb install -r` (an upgrade,
+#     not a clean install); the installed package reports 30 and the APK pulled
 #     back off the device carries the pinned certificate.
 #   - after the upgrade the same setting is read again, from the file and from
 #     the UI, and must equal the value that was set before the upgrade. Both
 #     values are printed (`prefs_before_upgrade=`, `prefs_after_upgrade=`).
 #   - the main activity starts, the process stays alive, and logcat shows no
 #     FATAL EXCEPTION and no crash-buffer entry.
-#   - two negative cases are rejected by the platform: downgrading to v3.7
+#   - two negative cases are rejected by the platform: downgrading to v3.8
 #     (INSTALL_FAILED_VERSION_DOWNGRADE) and replacing the app with a build
 #     signed by another key (INSTALL_FAILED_UPDATE_INCOMPATIBLE).
 #
@@ -42,15 +42,15 @@ OUT="$EVIDENCE_DIR/device-upgrade-run-${RUN_ID}.log"
 PREFS_FILE="/data/data/$PKG/shared_prefs/settings.xml"
 PREFS_KEY=auto_connect
 
-PREV_TAG=v3.7
-PREV_ASSET=mtproxyfinder-3.7.apk
-PREV_SHA=b04516e909171414343aebe9d9b40ab9ddf457b8127e40f9a63b070afc1a03f5
-PREV_VC=28
+PREV_TAG=v3.8
+PREV_ASSET=mtproxyfinder-3.8.apk
+PREV_SHA=3ca1d35c5a42f269d74080032a67a034db705eb7961967037909cc2d3fa7ffb1
+PREV_VC=29
 
-CUR_TAG=v3.8
-CUR_ASSET=mtproxyfinder-3.8.apk
-CUR_SHA=3ca1d35c5a42f269d74080032a67a034db705eb7961967037909cc2d3fa7ffb1
-CUR_VC=29
+CUR_TAG=v3.9
+CUR_ASSET=mtproxyfinder-3.9.apk
+CUR_SHA=01495e10ca7200aa258324feb71529e66e39455c52b7740a386b02995101a885
+CUR_VC=30
 
 SIGNER=$(sed -n 's/^signer=//p' "$ROOT/tools/reproducible-pins.txt" | head -1)
 
@@ -301,12 +301,19 @@ SWITCH_STATE() { # SWITCH_STATE OUTFILE -> checked|unchecked
 READ_SWITCH() { # READ_SWITCH PREFIX -> UI_READ=checked|unchecked|unknown
     local p=$1 n st
     UI_READ=unknown
-    for n in 1 2 3; do
+    for n in 1 2 3 4; do
         st=$(SWITCH_STATE "$WORK/$p-$n.xml" 2>/dev/null)
         kv "$p" "${st:-unknown}"
         [ -n "${st:-}" ] && { UI_READ=$st; return 0; }
-        "$ADB" shell input swipe "$((SCREEN_W / 2))" "$((SCREEN_H * 3 / 4))" \
-            "$((SCREEN_W / 2))" "$((SCREEN_H / 3))" 400 >/dev/null 2>&1
+        # The list may have been scrolled by an earlier tap, so the swipe
+        # alternates: the switch can be above the current view as well as below.
+        if [ "$n" = 2 ] || [ "$n" = 4 ]; then
+            "$ADB" shell input swipe "$((SCREEN_W / 2))" "$((SCREEN_H / 3))" \
+                "$((SCREEN_W / 2))" "$((SCREEN_H * 3 / 4))" 400 >/dev/null 2>&1
+        else
+            "$ADB" shell input swipe "$((SCREEN_W / 2))" "$((SCREEN_H * 3 / 4))" \
+                "$((SCREEN_W / 2))" "$((SCREEN_H / 3))" 400 >/dev/null 2>&1
+        fi
         sleep 2
     done
     return 1
@@ -590,6 +597,8 @@ if [ "$UI_AFTER" = unchecked ]; then
     pass "the app's screen shows the setting still off after the upgrade"
 elif [ "$UI_AFTER" = checked ]; then
     bad "the app's screen shows the setting back on after the upgrade"
+else
+    say "NOTE  the switch could not be found on the screen after the upgrade ($(ui_err)); the app's file is read below"
 fi
 if ensure_root; then
     PREFS_AFTER=$(PREFS_VALUE)

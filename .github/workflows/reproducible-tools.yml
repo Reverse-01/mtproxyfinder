@@ -3,7 +3,7 @@ name: reproducible-tools
 # Keeps the reproducibility claim from rotting: the rebuild tool must refuse a
 # toolchain that is not the pinned one, the pin table must still describe the
 # committed Gradle/AGP/Kotlin/compileSdk, the self-tests must be able to fail,
-# a clean runner must rebuild the published v3.8 APK byte for byte, and Android
+# a clean runner must rebuild the published v3.9 APK byte for byte, and Android
 # itself must install that APK over the previous release.
 on:
   push:
@@ -43,17 +43,17 @@ concurrency:
   cancel-in-progress: true
 
 env:
-  # The published v3.8 asset. The rebuild job fails unless the rebuilt file has
+  # The published v3.9 asset. The rebuild job fails unless the rebuilt file has
   # exactly these bytes; a changed build produces a different digest here.
-  EXPECTED_APK_SHA256: 3ca1d35c5a42f269d74080032a67a034db705eb7961967037909cc2d3fa7ffb1
-  EXPECTED_APK_SIZE: "4923970"
+  EXPECTED_APK_SHA256: 01495e10ca7200aa258324feb71529e66e39455c52b7740a386b02995101a885
+  EXPECTED_APK_SIZE: "4923974"
   # Eclipse Temurin 17.0.21.1+2, x64 Linux, exactly the JDK build the published
   # APK was compiled with (the local proof used this archive: bin/java,
   # bin/javac and lib/modules are byte-identical to it).
   JDK_URL: https://github.com/adoptium/temurin17-binaries/releases/download/jdk-17.0.21.1%2B2/OpenJDK17U-jdk_x64_linux_hotspot_17.0.21.1_2.tar.gz
   JDK_SHA256: 0b0ac5eab6db6abaec68c9913bcddb31321e5da411c45073d520d9c125e6f7b4
   JDK_DIR: jdk-17.0.21.1+2
-  # Gradle 8.7 binary distribution the wrapper in the v3.8 tree names. It is
+  # Gradle 8.7 binary distribution the wrapper in the v3.9 tree names. It is
   # downloaded by the job itself, verified, and passed to the rebuild tool as
   # GRADLE_CMD, so the build never runs a Gradle the runner image supplied.
   GRADLE_URL: https://services.gradle.org/distributions/gradle-8.7-bin.zip
@@ -126,8 +126,8 @@ jobs:
           fi
 
   # The end-to-end proof: a clean runner, the pinned toolchain downloaded and
-  # checksum-verified, the committed channel keystore, and the published v3.8
-  # asset rebuilt byte for byte from tag v3.8.
+  # checksum-verified, the committed channel keystore, and the published v3.9
+  # asset rebuilt byte for byte from tag v3.9.
   rebuild-published-apk:
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -136,7 +136,7 @@ jobs:
       # Write is used for one thing only: committing the proof file below.
       contents: write
     steps:
-      - name: Checkout (tags included, the rebuild exports tag v3.8)
+      - name: Checkout (tags included, the rebuild exports tag v3.9)
         uses: actions/checkout@v4
         with:
           fetch-depth: 0
@@ -205,11 +205,11 @@ jobs:
           echo "REBUILD_WORKDIR=$WORK" >> "$GITHUB_ENV"
           echo "GRADLE_HOME_CACHE=$HOME_CACHE" >> "$GITHUB_ENV"
 
-      - name: Rebuild v3.8 and compare with the published asset
+      - name: Rebuild v3.9 and compare with the published asset
         run: |
           set -uo pipefail
           rc=0
-          tools/rebuild-compare.sh --tag v3.8 --ref v3.8 \
+          tools/rebuild-compare.sh --tag v3.9 --ref v3.9 \
             --pins tools/reproducible-pins.txt \
             --workdir "$REBUILD_WORKDIR" > "$RUNNER_TEMP/rebuild.log" 2>&1 || rc=$?
           # Print only the lines that carry the proof; the full log stays on the
@@ -221,9 +221,9 @@ jobs:
             tail -40 "$RUNNER_TEMP/rebuild.log"
             exit "$rc"
           fi
-          grep -q "source=git archive v3.8" "$RUNNER_TEMP/rebuild.log"
+          grep -q "source=git archive v3.9" "$RUNNER_TEMP/rebuild.log"
           grep -q "build=$GRADLE_CMD :app:assembleRelease" "$RUNNER_TEMP/rebuild.log"
-          grep -q "REBUILD_COMPARE_OK tag=v3.8 sha256=$EXPECTED_APK_SHA256" \
+          grep -q "REBUILD_COMPARE_OK tag=v3.9 sha256=$EXPECTED_APK_SHA256" \
             "$RUNNER_TEMP/rebuild.log"
           grep -q "rebuilt_size=$EXPECTED_APK_SIZE" "$RUNNER_TEMP/rebuild.log"
 
@@ -236,7 +236,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "### v3.8 reproducible rebuild"
+            echo "### v3.9 reproducible rebuild"
             echo '```'
             grep -E '^(PASS|FAIL|PIN_MISMATCH|rebuilt_|asset_|source=|build=|REBUILD)' \
               "$RUNNER_TEMP/rebuild.log" || echo "(no rebuild log)"
@@ -255,7 +255,7 @@ jobs:
           fi
 
   # The published bytes matter only if Android itself accepts them: this job
-  # boots an API 34 emulator with KVM, installs v3.7, upgrades it to v3.8 with
+  # boots an API 34 emulator with KVM, installs v3.8, upgrades it to v3.9 with
   # `adb install -r`, launches the app, and checks what a user would see --
   # versionCode, signer, no crash -- plus two negative cases. The runner-specific
   # preparation lives in tools/device-upgrade-ci.sh so it can be fixed without
@@ -277,7 +277,7 @@ jobs:
           distribution: temurin
           java-version: "17"
 
-      - name: Boot an API 34 emulator and install v3.7, then v3.8, on it
+      - name: Boot an API 34 emulator and install v3.8, then v3.9, on it
         run: bash tools/device-upgrade-ci.sh
 
       - name: Record the proof under artifacts/scan-evidence
@@ -286,7 +286,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           bash tools/ci-commit-evidence.sh \
-            "ci: record the v3.8 device install/upgrade proof for run ${GITHUB_RUN_ID}" \
+            "ci: record the v3.9 device install/upgrade proof for run ${GITHUB_RUN_ID}" \
             "artifacts/scan-evidence/device-upgrade-run-${GITHUB_RUN_ID}.log" \
             "artifacts/scan-evidence/device-boot-run-${GITHUB_RUN_ID}.log"
 
@@ -294,7 +294,7 @@ jobs:
         if: always()
         run: |
           {
-            echo "### v3.8 device install and upgrade"
+            echo "### v3.9 device install and upgrade"
             echo '```'
             cat "artifacts/scan-evidence/device-upgrade-run-${GITHUB_RUN_ID}.log" 2>/dev/null \
               || echo "(no device proof)"
