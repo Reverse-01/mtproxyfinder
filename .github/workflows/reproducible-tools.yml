@@ -228,6 +228,9 @@ jobs:
           grep -q "rebuilt_size=$EXPECTED_APK_SIZE" "$RUNNER_TEMP/rebuild.log"
 
       - name: Record the proof under artifacts/scan-evidence
+        # A pull request run gets a read-only token, so the evidence commit below
+        # can only happen for pushes, schedules and manual runs.
+        if: always() && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: bash tools/ci-record-proof.sh "$RUNNER_TEMP/rebuild.log"
@@ -281,7 +284,9 @@ jobs:
         run: bash tools/device-upgrade-ci.sh
 
       - name: Record the proof under artifacts/scan-evidence
-        if: always()
+        # A pull request run gets a read-only token, so the evidence commit below
+        # can only happen for pushes, schedules and manual runs.
+        if: always() && github.event_name != 'pull_request'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
