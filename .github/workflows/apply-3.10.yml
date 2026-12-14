@@ -124,7 +124,9 @@ jobs:
         # the contents API instead. The byte gate above already checked it.
         run: |
           set -euo pipefail
-          git checkout -B v3.10 7e48d36c383a30cd876fce82c0c913472abe6fcb
+          # The checkout is shallow, so the base commit has to be fetched by sha.
+          git fetch --depth=1 origin 7e48d36c383a30cd876fce82c0c913472abe6fcb
+          git checkout -B v3.10 FETCH_HEAD
           git config user.name "Reverse-01"
           git config user.email "rezahonarvarrezaei@gmail.com"
           git add app/build.gradle.kts tools/device-upgrade-test.sh tools/ci-record-proof.sh \
