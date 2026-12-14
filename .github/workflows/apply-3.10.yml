@@ -119,13 +119,17 @@ jobs:
           python3 /tmp/gate.py
 
       - name: Commit the branch and push it
+        # GITHUB_TOKEN may not push changes to a workflow file, so
+        # .github/workflows/reproducible-tools.yml is added to this branch with
+        # the contents API instead. The byte gate above already checked it.
         run: |
           set -euo pipefail
           git checkout -B v3.10 7e48d36c383a30cd876fce82c0c913472abe6fcb
           git config user.name "Reverse-01"
           git config user.email "rezahonarvarrezaei@gmail.com"
           git add app/build.gradle.kts tools/device-upgrade-test.sh tools/ci-record-proof.sh \
-            .github/workflows/reproducible-tools.yml README.md docs/reproducible-builds.md
+            README.md docs/reproducible-builds.md
           git diff --cached --stat
-          git commit -m "release: 3.10 (versionCode 31)"
+          git commit -m "release: 3.10 (versionCode 31) source, test, docs"
           git push --force origin v3.10
+          git log --oneline -1 v3.10
