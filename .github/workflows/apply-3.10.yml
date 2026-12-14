@@ -92,8 +92,7 @@ jobs:
                   fh.write(after)
           print("bumped %d files" % len(FILES))
           PY
-          sed -e 's/^          //' /tmp/bump.py > /tmp/bump2.py
-          python3 /tmp/bump2.py
+          python3 /tmp/bump.py
 
       - name: Gate on the exact bytes
         run: |
@@ -117,8 +116,7 @@ jobs:
               bad += 0 if ok else 1
           sys.exit(1 if bad else 0)
           PY
-          sed -e 's/^          //' /tmp/gate.py > /tmp/gate2.py
-          python3 /tmp/gate2.py
+          python3 /tmp/gate.py
 
       - name: Commit the branch and push it
         run: |
