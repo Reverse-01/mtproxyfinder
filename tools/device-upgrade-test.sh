@@ -1,23 +1,23 @@
 #!/usr/bin/env bash
-# Prove the published v3.11 APK installs on a running Android, upgrades the
+# Prove the published v3.12 APK installs on a running Android, upgrades the
 # previously published release, and keeps the user's own settings across that
 # upgrade, on the device itself.
 #
 # What is observed, not inferred:
-#   - v3.10 (versionCode 31) installs; the installed package reports 31.
-#   - with v3.10 running, a real user action (tapping the app's "auto connect"
+#   - v3.11 (versionCode 32) installs; the installed package reports 32.
+#   - with v3.11 running, a real user action (tapping the app's "auto connect"
 #     switch) changes a setting the app stores in SharedPreferences
 #     ("settings"/"auto_connect"). The new value is read back from the app's own
 #     file and from the UI after a full app restart.
-#   - v3.11 (versionCode 32) installs over it with `adb install -r` (an upgrade,
-#     not a clean install); the installed package reports 32 and the APK pulled
+#   - v3.12 (versionCode 33) installs over it with `adb install -r` (an upgrade,
+#     not a clean install); the installed package reports 33 and the APK pulled
 #     back off the device carries the pinned certificate.
 #   - after the upgrade the same setting is read again, from the file and from
 #     the UI, and must equal the value that was set before the upgrade. Both
 #     values are printed (`prefs_before_upgrade=`, `prefs_after_upgrade=`).
 #   - the main activity starts, the process stays alive, and logcat shows no
 #     FATAL EXCEPTION and no crash-buffer entry.
-#   - two negative cases are rejected by the platform: downgrading to v3.10
+#   - two negative cases are rejected by the platform: downgrading to v3.11
 #     (INSTALL_FAILED_VERSION_DOWNGRADE) and replacing the app with a build
 #     signed by another key (INSTALL_FAILED_UPDATE_INCOMPATIBLE).
 #
@@ -42,15 +42,15 @@ OUT="$EVIDENCE_DIR/device-upgrade-run-${RUN_ID}.log"
 PREFS_FILE="/data/data/$PKG/shared_prefs/settings.xml"
 PREFS_KEY=auto_connect
 
-PREV_TAG=v3.10
-PREV_ASSET=mtproxyfinder-3.10.apk
-PREV_SHA=455194a9b125d0a034b8f5bc7421e4a3859ff98b81c39d75ceb502eab97f3c5b
-PREV_VC=31
+PREV_TAG=v3.11
+PREV_ASSET=mtproxyfinder-3.11.apk
+PREV_SHA=cfbc11a08100925a043b1207584aa48a036e86dbbc92cd411333caab72244479
+PREV_VC=32
 
-CUR_TAG=v3.11
-CUR_ASSET=mtproxyfinder-3.11.apk
-CUR_SHA=cfbc11a08100925a043b1207584aa48a036e86dbbc92cd411333caab72244479
-CUR_VC=32
+CUR_TAG=v3.12
+CUR_ASSET=mtproxyfinder-3.12.apk
+CUR_SHA=8e6a8cff13bbdf7e0bc87fde6653b0979b1aec95d59ecfc9aaefd7249a874fb7
+CUR_VC=33
 
 SIGNER=$(sed -n 's/^signer=//p' "$ROOT/tools/reproducible-pins.txt" | head -1)
 
