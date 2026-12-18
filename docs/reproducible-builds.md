@@ -9,22 +9,22 @@ and where the guarantee ends.
 ```sh
 git clone https://github.com/Reverse-01/mtproxyfinder
 cd mtproxyfinder
-git checkout v3.9
+git checkout v3.10
 export JAVA_HOME=/path/to/jdk-17.0.21.1+2
 export ANDROID_HOME=/path/to/android-sdk        # build-tools 35.0.0 installed
-tools/rebuild-compare.sh --tag v3.9
+tools/rebuild-compare.sh --tag v3.10
 ```
 
 The tool exports the revision with `git archive` into a temporary directory,
 checks the toolchain it finds against `tools/reproducible-pins.txt` (in the
 tag's tree, or the one named with `--pins`), builds `:app:assembleRelease` with
 its own `GRADLE_USER_HOME` and `--no-build-cache`, downloads
-`https://github.com/Reverse-01/mtproxyfinder/releases/download/v3.9/mtproxyfinder-3.9.apk`,
+`https://github.com/Reverse-01/mtproxyfinder/releases/download/v3.10/mtproxyfinder-3.10.apk`,
 and compares the two files with `cmp`. It exits 0 only when the pins match and
 the bytes are equal, and prints `REBUILD_COMPARE_OK sha256=…`; any mismatch
 prints `FAIL` and a non-zero status.
 
-`--tag v3.9` selects both the release whose asset is compared and, unless
+`--tag v3.10` selects both the release whose asset is compared and, unless
 `--ref` is given, the revision that is exported — so the rebuild is of the tag,
 not of whatever `HEAD` happens to be. `--ref REV` overrides the revision.
 
@@ -58,7 +58,7 @@ channel's signing key; its certificate is pinned in the updater and in
 `tools/verify-release.py`). ZIP entry order and timestamps, `resources.arsc`,
 dex order and the v2 signature were already stable.
 
-## Pinned toolchain (v3.9)
+## Pinned toolchain (v3.10)
 
 | Input | Value |
 | --- | --- |
@@ -117,7 +117,7 @@ forgets the pin table turns the job red.
 
 ## The same rebuild runs on a clean CI runner
 
-The workflow's `rebuild-published-apk` job rebuilds tag `v3.9` from scratch on
+The workflow's `rebuild-published-apk` job rebuilds tag `v3.10` from scratch on
 `ubuntu-latest` and requires the published digest. Nothing on the runner is
 inherited from a developer machine:
 
@@ -129,7 +129,7 @@ inherited from a developer machine:
 | Signing key | `tools/channel-debug.keystore.b64` (committed base64 of the channel keystore) | `tools/restore-channel-keystore.sh` writes it to `~/.android/debug.keystore` and checks both the file digest and the certificate sha256 against the pins |
 | Gradle dependencies | `actions/cache` on the rebuild's isolated `GRADLE_USER_HOME` | the compile still runs with `--no-build-cache`, so only downloaded artifacts are cached, never compiled outputs |
 
-The job runs the same `tools/rebuild-compare.sh --tag v3.9 --ref v3.9 --pins tools/reproducible-pins.txt`
+The job runs the same `tools/rebuild-compare.sh --tag v3.10 --ref v3.10 --pins tools/reproducible-pins.txt`
 (plus `GRADLE_CMD`, so the verified distribution above is the one that builds)
 and fails on any pin mismatch exactly as it does locally; the pin check runs
 against the runner's real JDK, Gradle, AGP, Kotlin, compileSdk, build-tools and
@@ -142,7 +142,7 @@ To reproduce the same thing by hand, the keystore step is the only extra one:
 
 ```sh
 tools/restore-channel-keystore.sh          # writes ~/.android/debug.keystore
-tools/rebuild-compare.sh --tag v3.9 --pins tools/reproducible-pins.txt
+tools/rebuild-compare.sh --tag v3.10 --pins tools/reproducible-pins.txt
 ```
 
 The release itself is published by the same toolchain: `.github/workflows/publish-release.yml`
@@ -157,12 +157,12 @@ the published release; the tag is created from the commit that was built.
 Bytes that match are not yet an update path. The workflow's `device-upgrade`
 job boots a real Android system and does what a user does:
 
-1. it downloads the published `v3.8` and `v3.9` assets and checks both against
+1. it downloads the published `v3.9` and `v3.10` assets and checks both against
    their release digests before touching the device;
-2. it installs `v3.8` with `adb install` and reads the `versionCode` back from
-   the device (`29`);
-3. it installs `v3.9` over it with `adb install -r` — an upgrade, not a clean
-   install — and reads back `versionCode 30`, the package name, and the
+2. it installs `v3.9` with `adb install` and reads the `versionCode` back from
+   the device (`30`);
+3. it installs `v3.10` over it with `adb install -r` — an upgrade, not a clean
+   install — and reads back `versionCode 31`, the package name, and the
    certificate of the APK pulled off the device (`apksigner verify --print-certs`),
    which must be the pinned `262081e4…`;
 4. it starts `app.mtproxyfinder/.MainActivity`, requires `Status: ok`, a resumed
@@ -171,7 +171,7 @@ job boots a real Android system and does what a user does:
 5. it makes a setting the way a user does — the app's "auto connect" switch,
    stored in its `SharedPreferences` file `settings.xml` under `auto_connect` —
    reads that value back from the app's own file (and from the screen after a
-   restart with `v3.8` still installed), and then requires the same value after the
+   restart with `v3.9` still installed), and then requires the same value after the
    upgrade. The screen is read before `adb root`: `adb root` restarts adbd as uid
    0 and on this image `uiautomator` then returns an empty dump. Before every
    screen read the test wakes the device, dismisses the keyguard, sets the
@@ -185,10 +185,10 @@ job boots a real Android system and does what a user does:
    the app's own preference file as the app's user and the evidence says so
    (`setting was written to the app's own preference file`), so nothing is
    claimed that was not observed;
-6. it checks two negative cases: reinstalling `v3.8` must fail with
-   `INSTALL_FAILED_VERSION_DOWNGRADE`, and a copy of `v3.9` re-signed with a fresh
+6. it checks two negative cases: reinstalling `v3.9` must fail with
+   `INSTALL_FAILED_VERSION_DOWNGRADE`, and a copy of `v3.10` re-signed with a fresh
    key must fail with `INSTALL_FAILED_UPDATE_INCOMPATIBLE`; the installed app must
-   still be `v3.9` with the pinned certificate after both attempts.
+   still be `v3.10` with the pinned certificate after both attempts.
 
 The system is an API 34 (`android-34;google_apis;x86_64`) emulator started with
 `-accel on` under KVM. `tools/device-upgrade-ci.sh` prepares it and runs
@@ -206,26 +206,26 @@ The job commits its own evidence: `artifacts/scan-evidence/device-boot-run-<run>
 result, the `versionCode`, the signer read off the device, the stored setting
 before and after the upgrade, the launch result, the two refused updates). A run
 that fails still commits whatever it wrote, so the reason is in the repository
-and not only in a log that needs admin rights. `v3.9` stores the setting exactly
-where `v3.8` did (`settings` / `auto_connect`, no schema change), so no migration
+and not only in a log that needs admin rights. `v3.10` stores the setting exactly
+where `v3.9` did (`settings` / `auto_connect`, no schema change), so no migration
 code is needed for this step; the test would fail if a later release moved it.
 
 ## Scope of the guarantee
 
 Proven for this release, with logs in `artifacts/scan-evidence/`:
 
-- two builds of v3.9 from the same source (one in the workspace, one in another
+- two builds of v3.10 from the same source (one in the workspace, one in another
   directory with a separate Gradle home and `--no-build-cache`) are
   byte-identical to each other and to the published asset
-  (`01495e10…a885`, 4923974 bytes);
-- a fresh `git archive` of tag `v3.9` rebuilt by `tools/rebuild-compare.sh` on a
+  (`455194a9…3c5b`, 4923942 bytes);
+- a fresh `git archive` of tag `v3.10` rebuilt by `tools/rebuild-compare.sh` on a
   clean GitHub Actions runner matches the published asset exactly, with the
   enforced pin check in the run;
 - the published asset is signed by the pinned certificate
   `262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c` and its
-  versionCode read from the binary manifest is 30;
-- the same runner installs a real API 34 Android system: the published `v3.8`
-  installs as `versionCode 29`, the published `v3.9` upgrades it to `30` with
+  versionCode read from the binary manifest is 31;
+- the same runner installs a real API 34 Android system: the published `v3.9`
+  installs as `versionCode 30`, the published `v3.10` upgrades it to `31` with
   `adb install -r`, the app starts with no `FATAL EXCEPTION`, and both a
   downgrade and an update signed by another key are refused — see
   `artifacts/scan-evidence/device-upgrade-run-*.log`.
