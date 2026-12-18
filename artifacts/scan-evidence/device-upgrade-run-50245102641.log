@@ -1,0 +1,124 @@
+workflow=reproducible-tools
+job=device-upgrade
+run=50245102641
+run_url=https://github.com/Reverse-01/mtproxyfinder/actions/runs/50245102641
+head_sha=7d4934217245d893dab1e6d883b5694013d1b012
+repo=Reverse-01/mtproxyfinder
+package=app.mtproxyfinder
+previous=v3.10 (versionCode 31)
+current=v3.11 (versionCode 32)
+pinned_signer=262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c
+started_at=2026-12-18T07:07:07Z
+apksigner=/usr/local/lib/android/sdk/build-tools/37.0.0/apksigner
+device_sdk=34
+device_release=14
+device_model=sdk_gphone64_x86_64
+device_qemu=1
+device_abi=x86_64
+uiautomator=/system/bin/uiautomator
+root_shell=0
+shell_uid=2000
+
+--- published APKs ---
+PASS  v3.10 is the published bytes (sha256 455194a9b125d0a034b8f5bc7421e4a3859ff98b81c39d75ceb502eab97f3c5b, 4923942 bytes)
+PASS  v3.11 is the published bytes (sha256 cfbc11a08100925a043b1207584aa48a036e86dbbc92cd411333caab72244479, 4923942 bytes)
+
+--- install previous release v3.10 ---
+install[v3.10] exit=0
+    | Performing Streamed Install
+    | Success
+installed_version_after_previous=31
+PASS  installed versionCode is 31
+
+--- user setting with v3.10 installed ---
+screen_size=1080x2400
+prefs_file=/data/data/app.mtproxyfinder/shared_prefs/settings.xml
+setting_initial=checked
+ui_attempt_1=state=true center=540,1225 right=1033 text=اتصال_خودکار_به_سریع‌ترین_پروکسی
+PASS  the app's switch was turned off through the UI (auto_connect)
+setting_created_via=ui
+ui_dump_available=1
+PASS  the setting was created by a user action on the app's screen
+adb_root_1=restarting adbd as root
+root_shell=1
+shell_uid=0
+prefs_before_upgrade=false
+PASS  the app's file holds auto_connect=false
+unroot_shell_uid=2000
+ui_restart_1=off
+switch_after_restart_before_upgrade=unchecked
+ui_error_before_upgrade=no dump
+PASS  v3.10 shows the stored setting after a restart
+
+--- upgrade to v3.11 with adb install -r ---
+install[v3.11] exit=0
+    | Performing Streamed Install
+    | Success
+PASS  adb install -r reported success over v3.10
+installed_version_after_upgrade=32
+PASS  installed versionCode after upgrade is 32
+PASS  package app.mtproxyfinder is installed
+installed_signer=262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c
+PASS  installed signer is the pinned certificate (262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c)
+
+--- launch after upgrade ---
+PASS  main activity started
+PASS  activity is resumed: topResumedActivity=ActivityRecord{c2edae9 u0 app.mtproxyfinder/.MainActivity t10}
+app_pid=8097
+PASS  app process is alive
+crash_buffer_lines=0
+PASS  crash buffer is empty
+fatal_exceptions_after_launch=0
+PASS  no FATAL EXCEPTION in logcat
+
+--- user setting after the upgrade ---
+ui-after-upgrade=unchecked
+ui_error_after_upgrade=no dump
+switch_after_upgrade=unchecked
+PASS  the app's screen shows the setting still off after the upgrade
+adb_root_1=restarting adbd as root
+root_shell=1
+shell_uid=0
+prefs_after_upgrade=false
+PASS  the app's file still holds auto_connect=false
+setting_before_upgrade_file=false
+setting_after_upgrade_file=false
+PASS  the user setting survived the upgrade (auto_connect false -> false)
+setting_before_upgrade=false
+setting_after_upgrade=false
+
+--- negative: downgrade to v3.10 must be refused ---
+install[downgrade-v3.10] exit=1
+    | Performing Streamed Install
+    | adb: failed to install /tmp/tmp.kryGlTw3HU/prev.apk: Failure [INSTALL_FAILED_VERSION_DOWNGRADE: Downgrade detected: Update version code 31 is older than current 32]
+downgrade_exit=1
+PASS  downgrade refused with INSTALL_FAILED_VERSION_DOWNGRADE
+
+--- negative: another signing key must be refused ---
+other_signer=e7138f8d44db897468eb3ba93eb079488ad9cf96246c918457fbfa6986c05982
+install[other-key] exit=1
+    | Serving...
+    | All files should be loaded. Notifying the device.
+    | Performing Incremental Install
+    | Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package app.mtproxyfinder signatures do not match newer version; ignoring!]
+    | Performing Streamed Install
+    | adb: failed to install /tmp/tmp.kryGlTw3HU/other.apk: Failure [INSTALL_FAILED_UPDATE_INCOMPATIBLE: Existing package app.mtproxyfinder signatures do not match newer version; ignoring!]
+other_key_exit=1
+PASS  update from another signing key refused with INSTALL_FAILED_UPDATE_INCOMPATIBLE
+installed_signer_after_negative=262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c
+PASS  installed signer is still the pinned certificate
+
+--- final state ---
+unroot_shell_uid=2000
+final_version_code=32
+PASS  device still reports versionCode 32
+fatal_exceptions_after_second_launch=0
+PASS  second launch is clean
+ui-end=unchecked
+switch_at_end=off
+ui_error_at_end=no dump
+PASS  the setting is still the user's after every step
+finished_at=2026-12-18T07:08:59Z
+
+DEVICE_UPGRADE_OK package=app.mtproxyfinder versionCode=32 signer=262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c
+DEVICE_UPGRADE_DATA_OK key=auto_connect before=false after=false
