@@ -1,0 +1,30 @@
+workflow=reproducible-tools job=rebuild-published-apk run=50239877929
+run_url=https://github.com/Reverse-01/mtproxyfinder/actions/runs/50239877929
+head_sha=b7af507dc287846d9044edf7d10729e7686657ea
+recorded_at=2026-12-18T06:27:27Z
+
+source=git archive v3.10 (a31dee4)
+toolchain_java=17.0.21.1
+toolchain_gradle=8.7
+toolchain_agp=8.5.2
+toolchain_kotlin=1.9.24
+toolchain_compile_sdk=34
+toolchain_build_tools=35.0.0
+toolchain_android_home=/home/runner/work/_temp/android-sdk
+pins=tools/reproducible-pins.txt
+pinned_java=17.0.21.1 gradle=8.7 agp=8.5.2 kotlin=1.9.24 compile_sdk=34 build_tools=35.0.0
+PASS  pin jdk is 17.0.21.1
+PASS  pin gradle is 8.7
+PASS  pin agp is 8.5.2
+PASS  pin kotlin is 1.9.24
+PASS  pin compile_sdk is 34
+PASS  pin build_tools is 35.0.0
+build=/home/runner/work/_temp/gradle-dist/gradle-8.7/bin/gradle :app:assembleRelease (isolated GRADLE_USER_HOME, --no-build-cache)
+PASS  the build finished (exit 0)
+rebuilt_sha256=455194a9b125d0a034b8f5bc7421e4a3859ff98b81c39d75ceb502eab97f3c5b
+rebuilt_size=4923942
+PASS  pin signer is 262081e42eff13bbc59e1ed365954df46e2827e54f5a568722942ec0b0efd94c
+asset_sha256=455194a9b125d0a034b8f5bc7421e4a3859ff98b81c39d75ceb502eab97f3c5b
+asset_size=4923942
+PASS  rebuilt bytes are the published bytes (sha256 455194a9b125d0a034b8f5bc7421e4a3859ff98b81c39d75ceb502eab97f3c5b)
+REBUILD_COMPARE_OK tag=v3.10 sha256=455194a9b125d0a034b8f5bc7421e4a3859ff98b81c39d75ceb502eab97f3c5b
