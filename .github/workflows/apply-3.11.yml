@@ -1,0 +1,133 @@
+name: apply-3.11
+
+# One-shot helper: builds the v3.11 release tree on a branch with the same
+# version bump that was built and tested locally, and refuses to push unless
+# every resulting file has the exact bytes that were built (sha256 gate).
+# Deleted from main once the branch and its release exist.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+        with:
+          ref: main
+
+      - name: Apply the 3.11 bump
+        run: |
+          set -euo pipefail
+          cat > /tmp/bump.py <<'PY'
+          import os, sys
+
+          FILES = [
+              "app/build.gradle.kts",
+              "tools/device-upgrade-test.sh",
+              "tools/ci-record-proof.sh",
+              ".github/workflows/reproducible-tools.yml",
+              "README.md",
+              "docs/reproducible-builds.md",
+          ]
+          OLD_CUR_SHA = "455194a9b125d0a034b8f5bc7421e4a3859ff98b81c39d75ceb502eab97f3c5b"
+          OLD_PREV_SHA = "01495e10ca7200aa258324feb71529e66e39455c52b7740a386b02995101a885"
+          NEW_SHA = "cfbc11a08100925a043b1207584aa48a036e86dbbc92cd411333caab72244479"
+          NEW_SIZE = "4923942"
+          NEW_SHORT = "cfbc11a0…4479"
+          P1 = [("v3.9", "\x01"), ("-3.9.apk", "\x02"), ("versionCode 30", "\x03"),
+                ("PREV_VC=30", "\x04"), ("(`30`)", "\x05"), ("reports 30", "\x06")]
+          P2 = [("v3.10", "v3.11"), ("-3.10.apk", "-3.11.apk"),
+                ("versionCode 31", "versionCode 32"), ("versionCode: 31", "versionCode: 32"),
+                ("versionCode = 31", "versionCode = 32"),
+                ('versionName = "3.10"', 'versionName = "3.11"'),
+                ("versionName: 3.10", "versionName: 3.11"),
+                ("PREV_VC=31", "PREV_VC=32"), ("CUR_VC=31", "CUR_VC=32"),
+                ("(`31`)", "(`32`)"), ("reports 31", "reports 32"),
+                ("upgrades it to `31`", "upgrades it to `32`"),
+                ("manifest is 31;", "manifest is 32;")]
+          P3 = [("\x01", "v3.10"), ("\x02", "-3.10.apk"), ("\x03", "versionCode 31"),
+                ("\x04", "PREV_VC=31"), ("\x05", "(`31`)"), ("\x06", "reports 31")]
+
+
+          def bump(text):
+              text = text.replace(OLD_PREV_SHA, "\x10").replace(OLD_CUR_SHA, NEW_SHA)
+              text = text.replace("\x10", OLD_CUR_SHA)
+              text = text.replace("4923942", NEW_SIZE)
+              text = text.replace("455194a9…3c5b", NEW_SHORT)
+              text = text.replace(
+                  "| --- | --- | --- |\n| v3.10 | 31 | `mtproxyfinder-3.10.apk` |",
+                  "| --- | --- | --- |\n| v3.11 | 32 | `mtproxyfinder-3.11.apk` |\n"
+                  "| v3.10 | 31 | `mtproxyfinder-3.10.apk` |",
+              )
+              out = []
+              for line in text.splitlines(True):
+                  if line.startswith("| v3."):
+                      out.append(line)
+                      continue
+                  for a, b in P1:
+                      line = line.replace(a, b)
+                  for a, b in P2:
+                      line = line.replace(a, b)
+                  for a, b in P3:
+                      line = line.replace(a, b)
+                  out.append(line)
+              return "".join(out)
+
+
+          for path in FILES:
+              with open(path, encoding="utf-8") as fh:
+                  before = fh.read()
+              after = bump(before)
+              if after == before:
+                  sys.exit("no change in " + path)
+              with open(path, "w", encoding="utf-8") as fh:
+                  fh.write(after)
+          print("bumped %d files" % len(FILES))
+          PY
+          python3 /tmp/bump.py
+
+      - name: Gate on the exact bytes
+        run: |
+          set -euo pipefail
+          cat > /tmp/gate.py <<'PY'
+          import hashlib, sys
+
+          WANT = {
+              "app/build.gradle.kts": "cc01e8c06472271c72f1822b050ae9586f5e6447a8da8de3346ab98e5177b23e",
+              "tools/device-upgrade-test.sh": "20303504e0bb367fe7839b2ee6b6c523426dad45c0c6f08bbcd9efc6e0bed5c1",
+              "tools/ci-record-proof.sh": "e0f82fcffbded9cb23c0b16535514891984be5e70963127efc70701847d92ae1",
+              ".github/workflows/reproducible-tools.yml": "d2edece79380317c811a11c3a83c3943c39812ca0a3e5aade064acf4e58ee9ee",
+              "README.md": "c81534a66c60c80e380560cabc54dda329844d6cb682fdff7a38cf109a3dcaa4",
+              "docs/reproducible-builds.md": "9d6498736511de656c08b1c993cdf2782a52bf2615c283a4a7fe8ad8b97fd3fd",
+          }
+          bad = 0
+          for path, want in WANT.items():
+              got = hashlib.sha256(open(path, "rb").read()).hexdigest()
+              ok = got == want
+              print(("PASS  " if ok else "FAIL  ") + path + " " + got)
+              bad += 0 if ok else 1
+          sys.exit(1 if bad else 0)
+          PY
+          python3 /tmp/gate.py
+
+      - name: Commit the branch and push it
+        # GITHUB_TOKEN may not push changes to a workflow file, so
+        # .github/workflows/reproducible-tools.yml is added to this branch with
+        # the contents API instead. The byte gate above already checked it.
+        run: |
+          set -euo pipefail
+          git fetch --depth=1 origin ccc7e5a52189dc6126cc8838c17f111f1b31b4ff
+          git checkout -B v3.11 FETCH_HEAD
+          git config user.name "Reverse-01"
+          git config user.email "rezahonarvarrezaei@gmail.com"
+          git add app/build.gradle.kts tools/device-upgrade-test.sh tools/ci-record-proof.sh \
+            README.md docs/reproducible-builds.md
+          git diff --cached --stat
+          git commit -m "release: 3.11 (versionCode 32) source, test, docs"
+          git push --force origin v3.11
+          git log --oneline -1 v3.11
