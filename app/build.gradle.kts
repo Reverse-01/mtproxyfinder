@@ -17,8 +17,8 @@ android {
         applicationId = "app.mtproxyfinder"
         minSdk = 24
         targetSdk = 34
-        versionCode = 33
-        versionName = "3.12"
+        versionCode = 34
+        versionName = "3.13"
         buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
     }
 
