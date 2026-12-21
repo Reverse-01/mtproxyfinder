@@ -3,11 +3,13 @@ package app.mtproxyfinder
 import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.toList
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 
@@ -40,6 +42,8 @@ class ScanViewModel(
         val cachedAt: Long = 0L,
         val connect: Proxy? = null,
         val revalidation: RevalidationProgress? = null,
+        /** Progress and outcome of the last manual proxy check, until handled. */
+        val manual: ManualCheck? = null,
     ) {
         val busy: Boolean
             get() = phase == Phase.STARTING ||
@@ -56,6 +60,17 @@ class ScanViewModel(
         val pending: Int,
     )
 
+    /** Outcome of probing one proxy the user pasted by hand. */
+    data class ManualCheck(
+        val phase: Phase,
+        val server: String = "",
+        val port: Int = 0,
+        val latencyMs: Int? = null,
+        val transport: String? = null,
+    ) {
+        enum class Phase { CHECKING, INVALID, VERIFIED, REJECTED }
+    }
+
     private val cached = ProxyCache.load(application)
     private val _state = MutableStateFlow(
         UiState(
@@ -71,6 +86,7 @@ class ScanViewModel(
     private var scanJob: Job? = null
     private var revalidateJob: Job? = null
     private var tickerJob: Job? = null
+    private var manualJob: Job? = null
     private var started = false
     private val revalidation = RevalidationQueue()
 
@@ -254,6 +270,91 @@ class ScanViewModel(
         }
     }
 
+    /**
+     * Tests one link or `server:port:secret` line the user pasted, through the
+     * same TCP and real MTProto checks as a scan. A verified proxy is merged
+     * into the current list (ranked and cached); a dead one changes nothing.
+     */
+    fun checkManualProxy(input: String) {
+        manualJob?.cancel()
+        val proxy = ProxyParser.parseSingle(input, MANUAL_SOURCE)
+        if (proxy == null) {
+            _state.update { it.copy(manual = ManualCheck(ManualCheck.Phase.INVALID)) }
+            return
+        }
+        _state.update {
+            it.copy(
+                manual = ManualCheck(
+                    ManualCheck.Phase.CHECKING,
+                    server = proxy.server,
+                    port = proxy.port,
+                ),
+            )
+        }
+        manualJob = viewModelScope.launch {
+            val alive = try {
+                deps.testProxies(listOf(proxy)).toList().mapNotNull { it.alive }.firstOrNull()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                null
+            }
+            val verified = if (alive == null) {
+                null
+            } else {
+                try {
+                    deps.verifyProxies(listOf(alive)).toList().mapNotNull { it.verified }.firstOrNull()
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Exception) {
+                    null
+                }
+            }
+            if (verified == null) {
+                _state.update {
+                    it.copy(
+                        manual = ManualCheck(
+                            ManualCheck.Phase.REJECTED,
+                            server = proxy.server,
+                            port = proxy.port,
+                        ),
+                    )
+                }
+                return@launch
+            }
+            val current = _state.value
+            val existing = current.verified.firstOrNull { it.key == verified.key }
+            // An endpoint a scan already found keeps its feeds and name.
+            val entry = if (existing == null) {
+                verified
+            } else {
+                verified.copy(source = existing.source, sources = existing.sources)
+            }
+            val merged = ProxyRanking.ranked(current.verified.filter { it.key != entry.key } + entry)
+            _state.value = current.copy(
+                verified = merged,
+                manual = ManualCheck(
+                    ManualCheck.Phase.VERIFIED,
+                    server = entry.server,
+                    port = entry.port,
+                    latencyMs = entry.latencyMs,
+                    transport = entry.transport,
+                ),
+            )
+            ProxyCache.save(
+                application,
+                merged,
+                scanned = current.scanned,
+                okSources = current.okSources,
+                totalSources = current.totalSources,
+            )
+        }
+    }
+
+    fun manualHandled() {
+        _state.update { it.copy(manual = null) }
+    }
+
     /** Stops a running scan and keeps every proxy that was already verified. */
     fun cancel() {
         if (!_state.value.busy) return
@@ -272,8 +373,9 @@ class ScanViewModel(
         super.onCleared()
     }
 
-    private companion object {
-        const val DEFAULT_FRESHNESS_TICK_MS = 60_000L
-        const val PROBING_PAUSE_MS = 500L
+    companion object {
+        const val MANUAL_SOURCE = "لینک دستی"
+        private const val DEFAULT_FRESHNESS_TICK_MS = 60_000L
+        private const val PROBING_PAUSE_MS = 500L
     }
 }

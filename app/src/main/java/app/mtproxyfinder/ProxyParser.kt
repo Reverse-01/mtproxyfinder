@@ -15,12 +15,26 @@ object ProxyParser {
 
     private val secretRegex = Regex("""^[A-Za-z0-9_\-+/=]{22,200}$""")
 
+    private val rawLineRegex = Regex("""^([^\s:]+):(\d{1,5}):(\S+)$""")
+
     /** Extracts every proxy link found in HTML or plain text. */
     fun parseText(text: String, source: String): List<Proxy> {
         val cleaned = text.replace("&amp;", "&").replace("&#38;", "&")
         return linkRegex.findAll(cleaned)
             .mapNotNull { match -> parseQuery(match.groupValues[1], source) }
             .toList()
+    }
+
+    /**
+     * Parses a single proxy the way a user pastes it: a Telegram link
+     * (`tg://proxy?...` or `https://t.me/proxy?...`) or a plain
+     * `server:port:secret` line. Returns null when nothing valid is found.
+     */
+    fun parseSingle(input: String, source: String): Proxy? {
+        parseText(input, source).firstOrNull()?.let { return it }
+        val match = rawLineRegex.matchEntire(input.trim()) ?: return null
+        val (server, port, secret) = match.destructured
+        return build(server, port.toIntOrNull(), secret, source)
     }
 
     /** Extracts proxies from the JSON shape used by public proxy APIs. */

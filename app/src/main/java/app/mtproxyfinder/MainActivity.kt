@@ -8,10 +8,15 @@ import android.content.Intent
 import android.content.res.ColorStateList
 import android.net.Uri
 import android.os.Bundle
+import android.text.InputType
 import android.view.View
+import android.widget.ImageButton
+import android.widget.LinearLayout
 import androidx.appcompat.app.AppCompatActivity
+import androidx.appcompat.widget.AppCompatEditText
 import androidx.core.content.ContextCompat
 import androidx.core.graphics.ColorUtils
+import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.ViewModelProvider
@@ -19,6 +24,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.lifecycle.repeatOnLifecycle
 import androidx.recyclerview.widget.LinearLayoutManager
 import app.mtproxyfinder.databinding.ActivityMainBinding
+import com.google.android.material.dialog.MaterialAlertDialogBuilder
 import com.google.android.material.snackbar.Snackbar
 import kotlinx.coroutines.launch
 import java.io.File
@@ -31,6 +37,12 @@ class MainActivity : AppCompatActivity() {
     private lateinit var viewModel: ScanViewModel
     private lateinit var updateViewModel: UpdateViewModel
     private var updateState: UpdateViewModel.UiState? = null
+
+    private lateinit var favorites: FavoriteStore
+    private var favoriteKeys: Set<String> = emptySet()
+    private var filterMode: ProxyFilterMode = ProxyFilterMode.ALL
+    private var searchQuery: String = ""
+    private var lastScanState: ScanViewModel.UiState? = null
 
     private val settings by lazy { getSharedPreferences("settings", Context.MODE_PRIVATE) }
 
@@ -47,9 +59,39 @@ class MainActivity : AppCompatActivity() {
 
         viewModel = ViewModelProvider(this, scanViewModelFactory())[ScanViewModel::class.java]
 
-        adapter = ProxyAdapter { proxy -> connect(proxy) }
+        favorites = FavoriteStore(this)
+        favoriteKeys = favorites.load()
+        searchQuery = savedInstanceState?.getString(KEY_QUERY).orEmpty()
+        filterMode = savedInstanceState?.getString(KEY_FILTER)
+            ?.let { saved -> ProxyFilterMode.values().firstOrNull { it.name == saved } }
+            ?: ProxyFilterMode.ALL
+
+        adapter = ProxyAdapter(
+            onClick = ::connect,
+            onFavorite = ::toggleFavorite,
+            onCopy = ::copyLink,
+        )
+        adapter.setFavorites(favoriteKeys)
         binding.proxyList.layoutManager = LinearLayoutManager(this)
         binding.proxyList.adapter = adapter
+
+        binding.searchInput.setText(searchQuery)
+        binding.filterChips.check(filterChipId(filterMode))
+        binding.searchInput.doAfterTextChanged { editable ->
+            val query = editable?.toString().orEmpty()
+            if (query != searchQuery) {
+                searchQuery = query
+                refreshVisibleList()
+            }
+        }
+        binding.filterChips.setOnCheckedStateChangeListener { _, checkedIds ->
+            val mode = filterFromChip(checkedIds.firstOrNull() ?: R.id.filter_all)
+            if (mode != filterMode) {
+                filterMode = mode
+                refreshVisibleList()
+            }
+        }
+        binding.manualButton.setOnClickListener { showManualDialog() }
 
         updateViewModel = ViewModelProvider(this, updateViewModelFactory())[UpdateViewModel::class.java]
         binding.updateCheckButton.setOnClickListener { updateViewModel.check(manual = true) }
@@ -113,7 +155,7 @@ class MainActivity : AppCompatActivity() {
         }
 
     private fun render(state: ScanViewModel.UiState) {
-        adapter.submitList(state.verified)
+        lastScanState = state
         renderStats(state)
         styleStatus(state)
 
@@ -123,7 +165,9 @@ class MainActivity : AppCompatActivity() {
         val showStateCard = terminalEmpty || scanningEmpty
 
         binding.listHeader.visibility = if (hasResults) View.VISIBLE else View.GONE
+        binding.listControls.visibility = if (hasResults) View.VISIBLE else View.GONE
         binding.proxyList.visibility = if (hasResults) View.VISIBLE else View.GONE
+        refreshVisibleList()
         val coverage = state.revalidation
         binding.revalidateStatus.visibility =
             if (coverage == null) View.GONE else View.VISIBLE
@@ -136,7 +180,6 @@ class MainActivity : AppCompatActivity() {
                 coverage.pending,
             )
         }
-        binding.listCount.text = state.verified.size.toString()
         binding.listEmptyCard.visibility =
             if (isWideLayout && !hasResults) View.VISIBLE else View.GONE
         binding.stateCard.visibility = if (showStateCard) View.VISIBLE else View.GONE
@@ -212,6 +255,137 @@ class MainActivity : AppCompatActivity() {
             viewModel.connectHandled()
             connect(proxy)
         }
+
+        state.manual?.let(::showManualResult)
+    }
+
+    /** Applies the search text, transport/favorite filter and starred set to the list. */
+    private fun refreshVisibleList() {
+        val state = lastScanState ?: return
+        val all = state.verified
+        val visible = if (all.isEmpty()) {
+            emptyList()
+        } else {
+            ProxyFilter.apply(all, searchQuery, filterMode, favoriteKeys)
+        }
+        adapter.setFavorites(favoriteKeys)
+        adapter.submitList(visible)
+        binding.listCount.text = if (visible.size == all.size) {
+            all.size.toString()
+        } else {
+            "${visible.size}/${all.size}"
+        }
+        binding.filterEmpty.visibility =
+            if (all.isNotEmpty() && visible.isEmpty()) View.VISIBLE else View.GONE
+    }
+
+    private fun toggleFavorite(proxy: Proxy) {
+        favoriteKeys = favorites.toggle(proxy.key)
+        refreshVisibleList()
+        lastScanState?.verified?.firstOrNull()?.let { best ->
+            updateFavoriteButton(binding.bestFavorite, best)
+        }
+    }
+
+    private fun updateFavoriteButton(button: ImageButton, proxy: Proxy) {
+        val favorite = proxy.key in favoriteKeys
+        button.setImageResource(if (favorite) R.drawable.ic_star else R.drawable.ic_star_outline)
+        button.imageTintList = ColorStateList.valueOf(
+            ContextCompat.getColor(this, if (favorite) R.color.accent else R.color.text_secondary),
+        )
+        button.contentDescription = getString(
+            if (favorite) R.string.favorite_remove else R.string.favorite_add,
+            proxy.server,
+        )
+    }
+
+    private fun copyLink(proxy: Proxy) {
+        copyToClipboard(proxy.tgLink)
+        Snackbar.make(binding.root, getString(R.string.link_copied, proxy.address), Snackbar.LENGTH_SHORT)
+            .show()
+    }
+
+    private fun filterChipId(mode: ProxyFilterMode): Int = when (mode) {
+        ProxyFilterMode.ALL -> R.id.filter_all
+        ProxyFilterMode.FAKETLS -> R.id.filter_tls
+        ProxyFilterMode.SECURE -> R.id.filter_secure
+        ProxyFilterMode.CLASSIC -> R.id.filter_classic
+        ProxyFilterMode.FAVORITES -> R.id.filter_favorites
+    }
+
+    private fun filterFromChip(id: Int): ProxyFilterMode = when (id) {
+        R.id.filter_tls -> ProxyFilterMode.FAKETLS
+        R.id.filter_secure -> ProxyFilterMode.SECURE
+        R.id.filter_classic -> ProxyFilterMode.CLASSIC
+        R.id.filter_favorites -> ProxyFilterMode.FAVORITES
+        else -> ProxyFilterMode.ALL
+    }
+
+    private fun showManualDialog() {
+        val input = AppCompatEditText(this).apply {
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+            hint = getString(R.string.manual_hint)
+            maxLines = 3
+            setTextColor(ContextCompat.getColor(context, R.color.text_primary))
+            setHintTextColor(ContextCompat.getColor(context, R.color.text_secondary))
+            textSize = 13f
+            setPadding(0, dp(8), 0, dp(8))
+        }
+        val container = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(22), dp(4), dp(22), 0)
+            addView(input)
+        }
+        MaterialAlertDialogBuilder(this)
+            .setTitle(R.string.manual_title)
+            .setMessage(R.string.manual_message)
+            .setView(container)
+            .setNegativeButton(R.string.cancel, null)
+            .setPositiveButton(R.string.manual_run) { _, _ ->
+                viewModel.checkManualProxy(input.text?.toString().orEmpty())
+            }
+            .show()
+    }
+
+    private fun showManualResult(manual: ScanViewModel.ManualCheck) {
+        when (manual.phase) {
+            ScanViewModel.ManualCheck.Phase.CHECKING -> Unit
+            ScanViewModel.ManualCheck.Phase.INVALID -> {
+                viewModel.manualHandled()
+                Snackbar.make(binding.root, R.string.manual_invalid, Snackbar.LENGTH_LONG).show()
+            }
+
+            ScanViewModel.ManualCheck.Phase.REJECTED -> {
+                viewModel.manualHandled()
+                Snackbar.make(
+                    binding.root,
+                    getString(R.string.manual_rejected, manual.server, manual.port),
+                    Snackbar.LENGTH_LONG,
+                ).show()
+            }
+
+            ScanViewModel.ManualCheck.Phase.VERIFIED -> {
+                viewModel.manualHandled()
+                Snackbar.make(
+                    binding.root,
+                    getString(
+                        R.string.manual_verified,
+                        manual.server,
+                        manual.port,
+                        manual.latencyMs ?: 0,
+                    ),
+                    Snackbar.LENGTH_LONG,
+                ).show()
+            }
+        }
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
+
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        outState.putString(KEY_QUERY, searchQuery)
+        outState.putString(KEY_FILTER, filterMode.name)
     }
 
     private val isWideLayout: Boolean
@@ -454,6 +628,8 @@ class MainActivity : AppCompatActivity() {
                 },
             ),
         )
+        updateFavoriteButton(binding.bestFavorite, proxy)
+        binding.bestFavorite.setOnClickListener { toggleFavorite(proxy) }
     }
 
     private fun freshnessLabel(proxy: Proxy): String {
@@ -532,6 +708,8 @@ class MainActivity : AppCompatActivity() {
     private companion object {
         const val CREATOR_URL = "https://t.me/Linux01"
         const val KEY_AUTO_CONNECT = "auto_connect"
+        const val KEY_QUERY = "list_query"
+        const val KEY_FILTER = "list_filter"
         const val WIDE_WIDTH_DP = 600
         const val NOTES_PREVIEW_CHARS = 240
 

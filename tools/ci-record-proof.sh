@@ -2,7 +2,7 @@
 # Record the proof of a CI rebuild under artifacts/scan-evidence/ and commit it.
 #
 # The workflow runs this after tools/rebuild-compare.sh has compared the
-# rebuilt v3.13 APK with the published asset. The job's stdout is convenient for
+# rebuilt v3.14 APK with the published asset. The job's stdout is convenient for
 # a human reading the run page, but the run log is only reachable with admin
 # rights, so the lines that carry the digest are also committed here.
 #
@@ -14,7 +14,7 @@ set -euo pipefail
 LOG="${1:?usage: ci-record-proof.sh REBUILD_LOG}"
 RUN_ID="${GITHUB_RUN_ID:-local}"
 REPO="${GITHUB_REPOSITORY:-Reverse-01/mtproxyfinder}"
-OUT="artifacts/scan-evidence/ci-v3.13-rebuild-run-${RUN_ID}.log"
+OUT="artifacts/scan-evidence/ci-v3.14-rebuild-run-${RUN_ID}.log"
 
 [ -f "$LOG" ] || { echo "PROOF_FAILED=no rebuild log at $LOG"; exit 1; }
 
@@ -31,10 +31,10 @@ mkdir -p artifacts/scan-evidence
 cat "$OUT"
 
 # The proof is only evidence if it carries the digest it claims to have checked.
-grep -q '^REBUILD_COMPARE_OK tag=v3.13 sha256=648ddfb10b57e95be6c60884639be11c03d524862de8109b4830759ef04cd27a$' "$OUT" \
+grep -q '^REBUILD_COMPARE_OK tag=v3.14 sha256=3ea82c45a89479c9bf88fb495ee3ec9fb27ed541faf41e6669efcec9da007d5f$' "$OUT" \
     || { echo "PROOF_FAILED=no matching REBUILD_COMPARE_OK line in $LOG"; exit 1; }
-grep -q '^rebuilt_size=4923938$' "$OUT" \
-    || { echo "PROOF_FAILED=no rebuilt_size=4923938 line in $LOG"; exit 1; }
+grep -q '^rebuilt_size=4948490$' "$OUT" \
+    || { echo "PROOF_FAILED=no rebuilt_size=4948490 line in $LOG"; exit 1; }
 
 if [ -z "${GH_TOKEN:-}" ]; then
     echo "no GH_TOKEN: wrote $OUT without committing"
@@ -48,7 +48,7 @@ if git diff --cached --quiet; then
     echo "proof already committed for run $RUN_ID"
     exit 0
 fi
-git commit -m "ci: record the v3.13 rebuild proof for run $RUN_ID"
+git commit -m "ci: record the v3.14 rebuild proof for run $RUN_ID"
 # Two jobs may record evidence at nearly the same time; rebase instead of losing
 # the other commit.
 git pull --rebase --autostash origin main
