@@ -109,6 +109,30 @@ class ProxyParserTest {
     }
 
     @Test
+    fun parsesOnePastedProxyLinkOrRawLine() {
+        val fromLink = ProxyParser.parseSingle(
+            "tg://proxy?server=proxy.example.com&port=8443&secret=$DD_SECRET",
+            "manual",
+        )
+        assertEquals("proxy.example.com", fromLink?.server)
+        assertEquals(8443, fromLink?.port)
+        assertEquals("manual", fromLink?.source)
+
+        val fromWeb = ProxyParser.parseSingle(
+            "https://t.me/proxy?server=web.example.com&port=443&secret=$SIMPLE_SECRET",
+            "manual",
+        )
+        assertEquals("web.example.com", fromWeb?.server)
+
+        val fromRaw = ProxyParser.parseSingle("  raw.example.com:443:$DD_SECRET  ", "manual")
+        assertEquals("raw.example.com:443", fromRaw?.address)
+
+        assertNull(ProxyParser.parseSingle("just some text", "manual"))
+        assertNull(ProxyParser.parseSingle("raw.example.com:70000:$DD_SECRET", "manual"))
+        assertNull(ProxyParser.parseSingle("raw.example.com:443:tooshort", "manual"))
+    }
+
+    @Test
     fun buildsTelegramDeepLink() {
         val proxy = Proxy("proxy.example.com", 443, "dd0123456789abcdef0123456789abcdef", "test")
 

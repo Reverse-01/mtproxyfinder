@@ -78,4 +78,24 @@
     <string name="update_install_ready">نصب نسخهٔ %1$s</string>
     <string name="update_release_page">صفحهٔ انتشار</string>
     <string name="update_install_blocked">نصب‌کننده باز نشد؛ به این برنامه اجازهٔ نصب برنامه‌ها را بده.</string>
+    <string name="search_hint">جست‌وجو: آدرس، پورت، منبع یا نوع</string>
+    <string name="filter_all">همه</string>
+    <string name="filter_tls">FakeTLS</string>
+    <string name="filter_secure">امن</string>
+    <string name="filter_classic">کلاسیک</string>
+    <string name="filter_favorites">نشان‌شده</string>
+    <string name="filter_empty">پروکسی‌ای با این جست‌وجو یا فیلتر پیدا نشد.</string>
+    <string name="favorite_toggle">نشان‌کردن پروکسی</string>
+    <string name="favorite_add">نشان‌کردن %1$s</string>
+    <string name="favorite_remove">برداشتن نشان %1$s</string>
+    <string name="link_copied">لینک %1$s کپی شد</string>
+    <string name="manual_check">بررسی پروکسی دستی</string>
+    <string name="manual_title">بررسی پروکسی دستی</string>
+    <string name="manual_message">لینک پروکسی (tg:// یا t.me) یا server:port:secret را بچسبان؛ همان تست واقعی MTProto روی آن اجرا می‌شود.</string>
+    <string name="manual_hint">tg://proxy?server=… یا server:port:secret</string>
+    <string name="manual_run">بررسی</string>
+    <string name="cancel">انصراف</string>
+    <string name="manual_invalid">لینک پروکسی معتبر نیست.</string>
+    <string name="manual_rejected">پروکسی %1$s:%2$d به تلگرام وصل نشد.</string>
+    <string name="manual_verified">پروکسی تأیید شد و به فهرست اضافه شد (%1$s:%2$d · %3$d ms)</string>
 </resources>

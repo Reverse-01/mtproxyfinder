@@ -1,6 +1,7 @@
 package app.mtproxyfinder
 
 import android.content.Context
+import android.content.res.ColorStateList
 import android.graphics.drawable.GradientDrawable
 import android.view.LayoutInflater
 import android.view.ViewGroup
@@ -13,7 +14,18 @@ import app.mtproxyfinder.databinding.ItemProxyBinding
 
 class ProxyAdapter(
     private val onClick: (Proxy) -> Unit,
+    private val onFavorite: (Proxy) -> Unit = {},
+    private val onCopy: (Proxy) -> Unit = {},
 ) : ListAdapter<Proxy, ProxyAdapter.ProxyViewHolder>(DIFF) {
+
+    private var favorites: Set<String> = emptySet()
+
+    /** Marks starred proxies; rows are rebound only when the set changes. */
+    fun setFavorites(keys: Set<String>) {
+        if (keys == favorites) return
+        favorites = keys
+        if (itemCount > 0) notifyItemRangeChanged(0, itemCount)
+    }
 
     override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): ProxyViewHolder {
         val binding = ItemProxyBinding.inflate(LayoutInflater.from(parent.context), parent, false)
@@ -57,6 +69,22 @@ class ProxyAdapter(
             binding.latency.setTextColor(color)
             binding.latency.background = latencyPill(context, color)
 
+            val favorite = proxy.key in favorites
+            binding.favorite.setImageResource(
+                if (favorite) R.drawable.ic_star else R.drawable.ic_star_outline,
+            )
+            binding.favorite.imageTintList = ColorStateList.valueOf(
+                ContextCompat.getColor(
+                    context,
+                    if (favorite) R.color.accent else R.color.text_secondary,
+                ),
+            )
+            binding.favorite.contentDescription = context.getString(
+                if (favorite) R.string.favorite_remove else R.string.favorite_add,
+                proxy.server,
+            )
+            binding.favorite.setOnClickListener { onFavorite(proxy) }
+
             // TalkBack reads one useful sentence instead of three separate texts.
             binding.root.contentDescription = context.getString(
                 R.string.row_description,
@@ -66,6 +94,10 @@ class ProxyAdapter(
                 latency,
             )
             binding.root.setOnClickListener { onClick(proxy) }
+            binding.root.setOnLongClickListener {
+                onCopy(proxy)
+                true
+            }
         }
     }
 
