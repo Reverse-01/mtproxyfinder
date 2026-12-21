@@ -143,7 +143,7 @@ jobs:
 
       - name: Eclipse Temurin 17.0.21.1+2 (checksum verified)
         run: |
-          set -uo pipefail
+          set -euo pipefail
           curl -fsSL --retry 5 --retry-delay 2 -o "$RUNNER_TEMP/jdk.tgz" "$JDK_URL"
           echo "$JDK_SHA256  $RUNNER_TEMP/jdk.tgz" | sha256sum -c -
           mkdir -p "$RUNNER_TEMP/jdk"
